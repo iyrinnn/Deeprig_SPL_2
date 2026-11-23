@@ -1,0 +1,22 @@
+{
+  "resnet18": {
+    "torchvision_model": "resnet18",
+    "weights": "DEFAULT"
+  },
+  "resnet50": {
+    "torchvision_model": "resnet50",
+    "weights": "DEFAULT"
+  },
+  "mobilenet_v3": {
+    "torchvision_model": "mobilenet_v3_large",
+    "weights": "DEFAULT"
+  },
+  "efficientnet_b0": {
+    "torchvision_model": "efficientnet_b0",
+    "weights": "DEFAULT"
+  },
+  "vgg16": {
+    "torchvision_model": "vgg16",
+    "weights": "DEFAULT"
+  }
+}
