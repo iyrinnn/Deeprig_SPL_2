@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeepRig · DL workspace</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#f5f7f8;--surface:#fff;--surface-2:#f8fafb;--ink:#17212b;--muted:#63717f;--line:#dce2e7;--blue:#2f6f9f;--blue-soft:#e9f2f9;--teal:#128477;--teal-soft:#e6f4f0;--orange:#a86112;--orange-soft:#fff3df;--red:#ad3c3c;--red-soft:#fbeaea;--nav:#f1f4f6;--sans:"DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.45 var(--sans)}button,input,select,textarea{font:inherit}button{cursor:pointer}a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}.shell{min-height:100vh;display:grid;grid-template-columns:230px minmax(0,1fr)}.sidebar{background:var(--nav);border-right:1px solid var(--line);padding:18px 12px;display:flex;flex-direction:column;gap:24px}.brand{padding:4px 10px 12px;display:flex;gap:10px;align-items:center;font-size:18px;font-weight:700;letter-spacing:-.04em}.brandmark{width:28px;height:28px;border-radius:7px;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:700}.brand span small{display:block;color:var(--muted);font-size:10px;letter-spacing:.11em;text-transform:uppercase}.new-btn{width:100%;background:#fff;border:1px solid #bfcbd4;border-radius:5px;padding:9px 12px;text-align:left;font-weight:600;color:var(--ink);box-shadow:0 1px 1px #13202a08}.navgroup{display:grid;gap:3px}.navlabel{padding:4px 10px 7px;color:#768391;text-transform:uppercase;font-size:10px;font-weight:700;letter-spacing:.1em}.navitem{border:0;background:transparent;color:#435260;border-radius:5px;padding:9px 10px;text-align:left;display:flex;gap:11px;align-items:center;font-weight:500}.navitem .ico{width:16px;text-align:center;color:#5f7180;font-size:15px}.navitem:hover{background:#e6ecef}.navitem.active{background:#dceaf4;color:#234f71;font-weight:700}.sidebarfoot{margin-top:auto;border-top:1px solid var(--line);padding:14px 10px 2px;color:var(--muted);font-size:12px}.sidebarfoot b{display:block;color:#415160;font-weight:600;margin-bottom:4px}.main{min-width:0}.topbar{height:52px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 26px;position:sticky;top:0;z-index:5}.crumb{color:var(--muted);display:flex;gap:9px;align-items:center}.crumb b{color:var(--ink);font-weight:600}.topright{display:flex;gap:16px;align-items:center;font-size:12px;color:var(--muted)}.dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--teal);margin-right:6px}.content{padding:28px 30px 50px;max-width:1500px;margin:auto}.pagehead{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:22px}.eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:700}.pagehead h1{margin:3px 0 5px;font-size:26px;letter-spacing:-.035em}.pagehead p{margin:0;color:var(--muted);max-width:70ch}.btn{border:1px solid #bdc9d2;background:#fff;color:#273844;border-radius:5px;padding:8px 12px;font-weight:600}.btn:hover{background:#f5f8fa}.btn.primary{color:#fff;border-color:var(--blue);background:var(--blue)}.btn.primary:hover{background:#275d87}.btn.sm{padding:4px 8px;font-size:12px}.card{background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 1px 2px #11202a05}.cardhead{padding:15px 17px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px}.cardhead h2{margin:0;font-size:15px}.cardbody{padding:17px}.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:18px}.kpi{padding:16px 17px}.kpi .label{color:var(--muted);font-size:12px;font-weight:500}.kpi strong{display:block;font:500 26px var(--mono);margin-top:6px;letter-spacing:-.04em}.kpi small{color:var(--muted);display:block;margin-top:5px}.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(270px,.8fr);gap:16px;margin-bottom:17px}.grid.single{grid-template-columns:1fr}.tabletools{padding:11px 14px;display:flex;flex-wrap:wrap;gap:9px;align-items:center;border-bottom:1px solid var(--line)}.tabletools input,.tabletools select{height:34px;border:1px solid var(--line);border-radius:4px;padding:0 9px;background:#fff;color:var(--ink)}.tabletools input{min-width:190px;flex:1}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:13px}th{padding:10px 12px;text-align:left;color:#596a78;background:#f6f8f9;border-bottom:1px solid var(--line);font-weight:600}td{padding:10px 12px;border-bottom:1px solid #e8ecef}tbody tr:hover{background:#f8fbfd}tbody tr.selected{background:var(--blue-soft)}.num{text-align:right;font-family:var(--mono);font-size:12px}.runname{color:var(--blue);font-weight:600;cursor:pointer}.runname:hover{text-decoration:underline}.status{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#53626d}.status:before{content:"";width:8px;height:8px;border-radius:50%;background:#8e9aa4}.status.completed:before{background:var(--teal)}.status.running:before{background:#4189bf;box-shadow:0 0 0 3px #4189bf22}.status.queued:before{background:#d48b27}.status.failed:before{background:var(--red)}.status.cancelled:before{background:#8e9aa4}.pill{display:inline-block;padding:3px 7px;border-radius:4px;background:#edf1f3;color:#4f606e;font-size:11px;font-weight:600}.pill.accepted{background:var(--teal-soft);color:#116b5f}.pill.changes_requested{background:var(--orange-soft);color:#88530c}.empty{padding:35px 16px;text-align:center;color:var(--muted)}.empty b{display:block;color:#354651;font-size:14px;margin-bottom:5px}.quickstart{display:grid;gap:10px}.quickcard{border:1px solid var(--line);border-radius:5px;padding:12px;display:flex;gap:11px;align-items:flex-start;background:#fff}.quickicon{width:30px;height:30px;border-radius:5px;display:grid;place-items:center;background:var(--blue-soft);color:var(--blue);font-weight:700}.quickcard b{display:block;font-size:13px;margin:1px 0 2px}.quickcard span{font-size:12px;color:var(--muted)}.detail{margin-top:16px}.detailhead{display:flex;justify-content:space-between;gap:15px;align-items:center}.detailhead h2{margin:0}.metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:16px 0}.metric{padding:13px;border:1px solid var(--line);border-radius:5px}.metric strong{display:block;font:500 20px var(--mono)}.metric span{font-size:11px;color:var(--muted)}.chartbox{height:240px;margin:10px 0 20px}.logs{font:12px/1.5 var(--mono);max-height:140px;overflow:auto;white-space:pre-wrap;background:#f6f8fa;padding:12px;border:1px solid var(--line);border-radius:4px;color:#52616d}.gpu-grid,.model-grid,.dataset-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:13px}.gpu-card,.model-card,.dataset-card{padding:15px}.gpu-name{font-weight:700;font-size:15px}.gpu-meter{height:7px;background:#e8edf0;border-radius:5px;margin:8px 0 13px;overflow:hidden}.gpu-meter i{height:100%;display:block;background:var(--teal);border-radius:5px}.gpu-stat{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:7px}.model-card h3{margin:0 0 4px;font-size:15px}.model-card p{margin:0 0 11px;color:var(--muted);font-size:12px;min-height:34px}.model-card .modelmeta{display:flex;justify-content:space-between;color:#5c6d78;font-size:11px;border-top:1px solid var(--line);padding-top:9px}.notice{background:#f2f7fb;border:1px solid #d6e5ef;color:#4c6170;padding:11px 13px;border-radius:5px;font-size:12px}.notice.warn{background:#fff8eb;border-color:#f1ddba;color:#785622}.notice.error{background:var(--red-soft);border-color:#f0cbcb;color:#8f2d2d}.modalback{position:fixed;inset:0;background:#17212b70;z-index:10;display:none;align-items:flex-start;justify-content:center;padding:38px 14px;overflow:auto}.modalback.open{display:flex}.modal{width:min(690px,100%);background:#fff;border-radius:8px;box-shadow:0 15px 50px #0003}.modalhead{padding:17px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}.modalhead h2{font-size:17px;margin:0}.modalbody{padding:18px 20px}.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.formfield{margin-bottom:12px}.formfield.wide{grid-column:1/-1}.formfield label{display:block;font-weight:600;font-size:12px;margin:0 0 5px}.formfield .hint{font-size:11px;font-weight:400;color:var(--muted)}.formfield input,.formfield select{width:100%;border:1px solid #cbd4da;border-radius:4px;padding:8px 9px;background:#fff}.formfield input[type=file]{padding:6px}.modalfoot{display:flex;justify-content:flex-end;gap:8px;padding:13px 20px;border-top:1px solid var(--line)}.sr{position:absolute;left:-9999px}.hidden{display:none!important}.sectiontitle{font-size:17px;margin:0 0 13px}.subtle{color:var(--muted);font-size:12px}.actions{display:flex;gap:7px;flex-wrap:wrap}.comparebox{margin:12px 14px;padding:10px 12px;background:#f3f7f9;border:1px solid var(--line);border-radius:5px;display:flex;justify-content:space-between;align-items:center;gap:10px}.footerline{font-size:11px;color:#82909b;margin-top:18px}
+@media(max-width:1000px){.shell{grid-template-columns:190px minmax(0,1fr)}.content{padding:22px 18px}.kpis{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}}
+@media(max-width:680px){.shell{grid-template-columns:1fr}.sidebar{position:static;padding:10px;gap:10px;border-right:0;border-bottom:1px solid var(--line)}.brand{padding:3px 6px}.sidebar .navgroup{display:flex;overflow:auto}.navlabel,.sidebarfoot{display:none}.navitem{flex:0 0 auto;padding:7px 9px}.new-btn{width:auto;position:absolute;right:12px;top:15px}.topbar{height:43px;padding:0 14px}.content{padding:18px 12px}.pagehead{align-items:center}.pagehead h1{font-size:22px}.kpis{gap:8px}.kpi{padding:12px}.kpi strong{font-size:21px}.formgrid{grid-template-columns:1fr}.formfield.wide{grid-column:auto}.metrics{grid-template-columns:repeat(2,1fr)}.topright .version{display:none}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><div class="brandmark">D</div><span>DeepRig<small>DL workspace</small></span></div>
+    <button class="new-btn" onclick="openNewRun()">＋ &nbsp;New run</button>
+    <nav class="navgroup" aria-label="Workspace">
+      <div class="navlabel">Workspace</div>
+      <button class="navitem active" data-page="home"><span class="ico">⌂</span>Home</button>
+      <button class="navitem" data-page="experiments"><span class="ico">☷</span>Experiments</button>
+      <button class="navitem hidden" data-page="benchmark"><span class="ico">↔</span>CIFAR-10 benchmark</button>
+      <button class="navitem" data-page="models"><span class="ico">◇</span>Models</button>
+      <button class="navitem" data-page="datasets"><span class="ico">▤</span>Datasets</button>
+      <button class="navitem" data-page="hardware"><span class="ico">▦</span>Hardware telemetry</button>
+    </nav>
+    <div class="sidebarfoot"><b>Research workspace</b>Image classification<br>FastAPI · PyTorch · MLflow</div>
+  </aside>
+  <div class="main">
+    <div class="topbar"><div class="crumb"><span>Workspace</span><span>›</span><b id="crumb">Home</b></div><div class="topright"><span id="gpu-top"><i class="dot" style="background:#929da5"></i>GPU status</span><a href="/docs" target="_blank">API docs ↗</a><span class="version">DeepRig prototype</span></div></div>
+    <main id="page" class="content"></main>
+  </div>
+</div>
+
+<div class="modalback" id="newmodal" role="dialog" aria-modal="true" aria-labelledby="newtitle">
+  <form class="modal" id="newform">
+    <div class="modalhead"><div><div class="eyebrow">Experiment setup</div><h2 id="newtitle">Configure a training run</h2></div><button class="btn sm" type="button" onclick="closeNewRun()" aria-label="Close">✕</button></div>
+    <div class="modalbody">
+      <div class="formgrid">
+        <div class="formfield wide"><label for="dataset">Dataset archive <span class="hint">ZIP · class folders or train/val/test</span></label><input id="dataset" name="dataset" type="file" accept=".zip"></div>
+        <div class="formfield wide"><label for="dataset_path">Server dataset path <span class="hint">use an existing folder on this machine</span></label><input id="dataset_path" name="dataset_path" placeholder="e.g. /path/to/dataset"></div>
+        <div class="formfield"><label for="model">Backbone</label><select id="model" name="model" required></select></div>
+        <div class="formfield"><label for="training_mode">Training strategy</label><select id="training_mode" name="training_mode"><option value="adapter">Frozen backbone + 512-D adapter</option><option value="finetune">Fine-tune full backbone</option></select></div>
+        <div class="formfield"><label for="device">Training device <span class="hint">Choose before starting a run</span></label><select id="device" name="device"></select></div>
+        <div class="formfield"><label for="epochs">Epochs</label><input id="epochs" name="epochs" type="number" min="1" max="200" value="5"></div>
+        <div class="formfield"><label for="batch_size">Batch size</label><input id="batch_size" name="batch_size" type="number" min="1" max="512" value="16"></div>
+        <div class="formfield"><label for="lr">Learning rate</label><input id="lr" name="lr" type="number" min="0.000001" step="any" value="0.001"></div>
+        <div class="formfield"><label for="optimizer">Optimizer</label><select id="optimizer" name="optimizer"><option value="adamw">AdamW</option><option value="adam">Adam</option><option value="sgd">SGD</option></select></div>
+        <div class="formfield"><label for="image_size">Input size</label><select id="image_size" name="image_size"><option>224</option><option>160</option><option>128</option><option>96</option><option>64</option><option>32</option></select></div>
+        <div class="formfield"><label for="pretrained">Initialization</label><select id="pretrained" name="pretrained"><option value="true">ImageNet pretrained</option><option value="false">Random weights</option></select></div>
+        <div class="formfield"><label for="val_split">Validation split</label><input id="val_split" name="val_split" type="number" min="0.05" max="0.4" step="0.01" value="0.15"></div>
+        <div class="formfield"><label for="test_split">Test split</label><input id="test_split" name="test_split" type="number" min="0.05" max="0.4" step="0.01" value="0.15"></div>
+        <div class="formfield"><label for="seed">Random seed</label><input id="seed" name="seed" type="number" value="42"></div>
+        <div class="formfield"><label for="augment">Augmentation</label><select id="augment" name="augment"><option value="true">Enabled</option><option value="false">Disabled</option></select></div>
+      </div>
+      <div id="newerr" class="notice error hidden" role="alert"></div>
+      <div class="subtle" style="margin-top:10px">Runs are tracked locally with MLflow when installed. Dataset validation, stratified splits, and test-set metrics are recorded with each run.</div>
+    </div>
+    <div class="modalfoot"><button class="btn" type="button" onclick="closeNewRun()">Cancel</button><button id="submitrun" class="btn primary" type="submit">Start run</button></div>
+  </form>
+</div>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct=v=>v==null?'—':`${(v*100).toFixed(1)}%`, secs=v=>v==null?'—':v<90?`${Math.round(v)}s`:`${(v/60).toFixed(1)} min`;
+const showBenchmark = false;
+let models=[],defaults={},rows=[],hardware={},tracking={},activePage='home',selectedRun=null,chart=null,stream=null,filter={status:'',model:'',search:''};
+let telemetryDevice = '';
+async function api(url,options={}){const r=await fetch(url,options);let d={};try{d=await r.json()}catch{}if(!r.ok)throw new Error(d.detail||`Request failed (${r.status})`);return d}
+async function init(){
+  const [catalog,runRows,system,track]=await Promise.all([api('/api/models'),api('/api/experiments'),api('/api/hardware'),api('/api/tracking')]);
+  models=catalog.models;defaults=catalog.defaults;rows=runRows;hardware=system;tracking=track;
+  telemetryDevice = hardware.automatic_device;
+  $('#device').innerHTML = `<option value="auto">Automatic (${esc(deviceLabel(telemetryDevice))})</option>` +
+    hardware.devices.map(device => `<option value="${esc(device.key)}" ${device.available ? '' : 'disabled'}>${esc(device.label)}${device.available ? '' : ' · unavailable'}</option>`).join('');
+  $('#model').innerHTML=models.map(m=>`<option value="${esc(m.key)}">${esc(m.name)} · ${esc(m.size)}</option>`).join('');
+  $('[data-page="benchmark"]').classList.toggle('hidden', !showBenchmark);
+  $$('.navitem').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.page)));
+  $('#newform').addEventListener('submit',createRun);
+  navigate(location.hash === '#benchmark' ? 'benchmark' : 'home');
+  setInterval(refresh,2500);
+}
+function runListSignature(list){return JSON.stringify(list.map(r=>[r.id,r.status,r.test?.accuracy,r.device,r.review_decision,r.review_comment]))}
+async function refresh() {
+  try {
+    const before = runListSignature(rows);
+    [rows, hardware, tracking] = await Promise.all([
+      api('/api/experiments'), api('/api/hardware'), api('/api/tracking')
+    ]);
+    updateTop();
+    const changed = before !== runListSignature(rows);
+    if (changed && ['home', 'experiments'].includes(activePage)) renderPage();
+    if (activePage === 'hardware') refreshHardware();
+    if (activePage === 'benchmark') refreshBenchmark();
+    if (selectedRun) {
+      const fresh = await api(`/api/experiments/${selectedRun.id}`);
+      if (fresh.status !== selectedRun.status || JSON.stringify(fresh.history) !== JSON.stringify(selectedRun.history)) {
+        selectedRun = fresh;
+        renderDetail(fresh);
+      }
+    }
+  } catch (error) {
+    console.warn(error);
+  }
+}
+function deviceLabel(key) {
+  return hardware.devices?.find(device => device.key === key)?.label || 'Hardware';
+}
+function updateTop() {
+  $('#gpu-top').innerHTML = `<i class="dot"></i>Auto · ${esc(deviceLabel(hardware.automatic_device))}`;
+}
+function navigate(page){if(page==='benchmark'&&!showBenchmark)page='home';activePage=page;selectedRun=null;if(stream){stream.close();stream=null}$$('.navitem').forEach(b=>b.classList.toggle('active',b.dataset.page===page));$('#crumb').textContent=({home:'Home',experiments:'Experiments',benchmark:'CIFAR-10 benchmark',models:'Models',datasets:'Datasets',hardware:'Hardware telemetry'})[page];history.replaceState(null,'',page==='benchmark'?'#benchmark':location.pathname+location.search);renderPage()}
+function head(kicker,title,description,button=''){return `<div class="pagehead"><div><div class="eyebrow">${kicker}</div><h1>${title}</h1>${description ? `<p>${description}</p>` : ''}</div>${button}</div>`}
+function summary(){const done=rows.filter(r=>r.status==='completed'),running=rows.filter(r=>['running','queued'].includes(r.status));const best=done.reduce((m,r)=>Math.max(m,r.test?.accuracy||0),0);return `<div class="kpis"><div class="card kpi"><div class="label">Total runs</div><strong>${rows.length}</strong><small>All experiments in this workspace</small></div><div class="card kpi"><div class="label">Active runs</div><strong>${running.length}</strong><small>Queued or currently training</small></div><div class="card kpi"><div class="label">Completed</div><strong>${done.length}</strong><small>With held-out test evaluation</small></div><div class="card kpi"><div class="label">Best test accuracy</div><strong>${pct(best||null)}</strong><small>Across completed runs</small></div></div>`}
+function runDeviceLabel(device) {
+  if (!device) return '—';
+  const [key, index] = device.split(':');
+  const label = hardware.devices?.find(option => option.key === key)?.label || key;
+  return index == null ? label : `${label} · ${index}`;
+}
+
+function tableRows(list, selectable = false) {
+  if (!list.length) {
+    return `<tr><td colspan="${selectable ? 9 : 8}"><div class="empty">
+      <b>No runs match this view</b>Start a new experiment or adjust the filters.</div></td></tr>`;
+  }
+  return list.map(run => `<tr class="${selectedRun?.id === run.id ? 'selected' : ''}">
+    ${selectable ? `<td><input aria-label="Select ${esc(run.id)} for comparison" type="checkbox"
+      class="compare-check" value="${esc(run.id)}" ${run.status !== 'completed' ? 'disabled' : ''}></td>` : ''}
+    <td><a class="runname" onclick="openRun('${esc(run.id)}')">${esc(run.id)}</a></td>
+    <td>${esc(run.model)}</td><td>${esc(run.dataset_name)}</td>
+    <td><span class="status ${esc(run.status)}">${esc(run.status)}</span></td>
+    <td>${esc(runDeviceLabel(run.device))}</td>
+    <td class="num">${pct(run.test?.accuracy)}</td><td class="num">${pct(run.test?.f1)}</td>
+    <td class="num">${secs(run.total_seconds)}</td>
+  </tr>`).join('');
+}
+
+function runTable(list, selectable = false) {
+  return `<div class="tablewrap"><table><thead><tr>
+    ${selectable ? '<th>Compare</th>' : ''}<th>Run ID</th><th>Model</th><th>Dataset</th><th>Status</th>
+    <th>Device used</th><th class="num">Accuracy</th><th class="num">F1</th><th class="num">Duration</th>
+  </tr></thead><tbody>${tableRows(list, selectable)}</tbody></table></div>`;
+}
+function renderPage(){updateTop();if(activePage==='home')renderHome();if(activePage==='experiments')renderExperiments();if(activePage==='benchmark')renderBenchmark();if(activePage==='models')renderModels();if(activePage==='datasets')renderDatasets();if(activePage==='hardware')renderHardware()}
+
+const benchmarkConfig = {
+  pretrained: true, augment: true, seed: 42, epochs: 5, batch_size: 64,
+  image_size: 64, optimizer: 'adamw', lr: 0.0003, adapter_dim: 512
+};
+
+function renderBenchmark() {
+  $('#page').innerHTML = head('Experiments', 'CIFAR-10 benchmark',
+    'Compare ImageNet pretrained models on 8,000 training images, 2,000 validation images, and 10,000 held-out test images.') +
+    `<section class="card">
+      <div class="cardhead"><h2>Adapter vs. full fine-tuning</h2><span id="benchmark-status"></span></div>
+      <div class="tablewrap"><table>
+        <thead>
+          <tr><th rowspan="2" scope="col">Model</th><th colspan="3" scope="colgroup">Adapter</th>
+            <th colspan="3" scope="colgroup">Full fine-tuning</th><th rowspan="2" scope="col">Accuracy gain</th></tr>
+          <tr><th scope="col">Test accuracy</th><th scope="col">Epoch time</th><th scope="col">Run</th>
+            <th scope="col">Test accuracy</th><th scope="col">Epoch time</th><th scope="col">Run</th></tr>
+        </thead>
+        <tbody id="benchmark-rows"></tbody>
+      </table></div>
+      <div class="cardbody subtle">Five epochs · 64 × 64 inputs · batch 64 · AdamW with cosine decay.
+        Epoch time sums training and validation across five epochs and excludes final test evaluation.</div>
+    </section>`;
+  refreshBenchmark();
+}
+
+function benchmarkCells(run, mode) {
+  if (!run) return '<td colspan="3">Awaiting run</td>';
+  const valid = run.status === 'completed' && run.weights && run.actual_training_mode === mode;
+  let status = run.status;
+  if (run.status === 'completed' && !valid) status = 'Invalid configuration';
+  if (run.status === 'running') {
+    status = run.stage === 'evaluate' ? 'Evaluating' : `Running ${Math.floor(run.progress * 100)}%`;
+  }
+  const accuracy = valid ? `${(run.test.accuracy * 100).toFixed(2)}%` : '—';
+  const duration = valid && run.epoch_seconds != null ? `${run.epoch_seconds.toFixed(1)} s` : '—';
+  return `<td class="num">${accuracy}</td><td class="num">${duration}</td>
+    <td><button class="btn sm" onclick="openRun('${esc(run.id)}')">${valid ? esc(run.id) : esc(status)}</button></td>`;
+}
+
+function refreshBenchmark() {
+  const candidates = rows.filter(run => run.dataset_name === 'cifar10_benchmark_8k' &&
+    Object.entries(benchmarkConfig).every(([key, value]) => run.config?.[key] === value));
+  const pick = (model, mode) => candidates.find(run => run.model === model && run.config.training_mode === mode);
+  const accuracy = (run, mode) => run?.weights && run.actual_training_mode === mode ? run.test?.accuracy : null;
+  let completed = 0;
+  const html = models.map(model => {
+    const adapter = pick(model.key, 'adapter'), full = pick(model.key, 'finetune');
+    const adapterAccuracy = accuracy(adapter, 'adapter'), fullAccuracy = accuracy(full, 'finetune');
+    const gain = fullAccuracy == null || adapterAccuracy == null ? null : (fullAccuracy - adapterAccuracy) * 100;
+    completed += Number(adapterAccuracy != null) + Number(fullAccuracy != null);
+    return `<tr><th scope="row">${esc(model.name)}</th>${benchmarkCells(adapter, 'adapter')}
+      ${benchmarkCells(full, 'finetune')}<td class="num">${gain == null ? '—' : `${gain >= 0 ? '+' : ''}${gain.toFixed(2)} pp`}</td></tr>`;
+  }).join('');
+  const body = $('#benchmark-rows');
+  if (body.dataset.lastHtml !== html) {
+    body.innerHTML = html;
+    body.dataset.lastHtml = html;
+  }
+  $('#benchmark-status').textContent = `${completed} of ${models.length * 2} runs completed`;
+}
+function renderHome(){const recent=rows.slice(0,8);$('#page').innerHTML=head('DeepRig workspace','Experiment overview','Configure image-classification runs, compare their results, and review the full training record.','<button class="btn primary" onclick="openNewRun()">＋ New run</button>')+summary()+`<div class="grid"><section class="card"><div class="cardhead"><h2>Recent experiments</h2><button class="btn sm" onclick="navigate('experiments')">View all</button></div>${runTable(recent)}</section><aside class="card"><div class="cardhead"><h2>Get started</h2></div><div class="cardbody quickstart"><div class="quickcard"><div class="quickicon">＋</div><div><b>Run a classifier</b><span>Choose from ${models.length} supported backbones and configure a reproducible training run.</span></div></div><div class="quickcard"><div class="quickicon">↔</div><div><b>Compare experiments</b><span>Select completed runs to compare held-out test metrics.</span></div></div><div class="quickcard"><div class="quickicon">▦</div><div><b>Monitor hardware</b><span>View CPU and GPU metrics for this machine.</span></div></div><div class="notice ${tracking.installed?'':'warn'}">${tracking.installed?`MLflow tracking is available · ${esc(tracking.experiment)} experiment`:'MLflow package not installed in this environment. Install requirements.txt to record runs and artifacts.'}</div></div></aside></div><section class="card"><div class="cardhead"><h2>Model catalog</h2><button class="btn sm" onclick="navigate('models')">Browse ${models.length} models</button></div><div class="cardbody"><div class="model-grid">${models.slice(0,5).map(modelCard).join('')}</div></div></section>`}
+function renderExperiments(){const filtered=rows.filter(r=>(!filter.status||r.status===filter.status)&&(!filter.model||r.model===filter.model)&&(!filter.search||`${r.id} ${r.dataset_name} ${r.model}`.toLowerCase().includes(filter.search.toLowerCase())));$('#page').innerHTML=head('Tracking','Experiments','','<button class="btn primary" onclick="openNewRun()">＋ New run</button>')+`<section class="card"><div class="tabletools"><input id="search-run" placeholder="Search run ID, model, dataset" value="${esc(filter.search)}"><select id="filter-status"><option value="">All states</option>${['queued','running','completed','failed','cancelled'].map(x=>`<option ${filter.status===x?'selected':''}>${x}</option>`).join('')}</select><select id="filter-model"><option value="">All models</option>${models.map(m=>`<option value="${m.key}" ${filter.model===m.key?'selected':''}>${esc(m.name)}</option>`).join('')}</select><span class="subtle">${filtered.length} runs</span></div>${runTable(filtered,true)}<div id="comparebox" class="comparebox hidden"><span><b id="comparecount">0</b> completed runs selected</span><button class="btn sm primary" onclick="compareSelected()">Compare runs</button></div></section><div id="compare-result"></div><div id="run-detail"></div>`;
+  $('#search-run').addEventListener('input',e=>{const pos=e.target.selectionStart;filter.search=e.target.value;renderExperiments();$('#search-run').focus();$('#search-run').setSelectionRange(pos,pos)});$('#filter-status').addEventListener('change',e=>{filter.status=e.target.value;renderExperiments()});$('#filter-model').addEventListener('change',e=>{filter.model=e.target.value;renderExperiments()});$$('.compare-check').forEach(c=>c.addEventListener('change',updateCompare));if(selectedRun)renderDetail(selectedRun)}
+function modelCard(m){return `<article class="card model-card"><div class="eyebrow">${esc(m.family)} · ${esc(m.size)} parameters</div><h3>${esc(m.name)}</h3><p>${esc(m.description)}</p><div class="modelmeta"><span>torchvision · ImageNet weights</span><button class="btn sm" onclick="openNewRun('${esc(m.key)}')">Configure</button></div></article>`}
+function renderModels(){$('#page').innerHTML=head('Registry','Model catalog','Predefined torchvision image-classification backbones, with consistent DeepRig adapter and fine-tuning strategies.','<button class="btn primary" onclick="openNewRun()">＋ New run</button>')+`<div class="notice" style="margin-bottom:16px">The catalog merges the project’s active benchmark choices with the earlier terminal prototype options. Pretrained preprocessing follows ImageNet channel normalization; classifier heads are replaced for each dataset.</div><div class="model-grid">${models.map(modelCard).join('')}</div>`}
+async function renderDatasets(){let datasets=[];try{datasets=await api('/api/datasets')}catch{}$('#page').innerHTML=head('Data','Datasets','Datasets registered through experiment runs. Each run records its source name and dataset path for reproducibility.','<button class="btn primary" onclick="openNewRun()">＋ Add dataset via run</button>')+`<div class="grid single"><section class="card"><div class="cardhead"><h2>Dataset sources</h2><span class="subtle">${datasets.length} registered</span></div>${datasets.length?`<div class="dataset-grid cardbody">${datasets.map(d=>`<article class="card dataset-card"><div class="eyebrow">Image classification</div><h3>${esc(d.name)}</h3><div class="gpu-stat"><span>Runs</span><b>${d.runs}</b></div><div class="gpu-stat"><span>Last used</span><span>${d.latest_run?new Date(d.latest_run*1000).toLocaleString():'—'}</span></div><div class="subtle" style="margin-top:9px;overflow-wrap:anywhere">${esc(d.path||'')}</div></article>`).join('')}</div>`:'<div class="empty"><b>No dataset sources yet</b>Upload a ZIP from New run to register the first dataset.</div>'}</section></div>`}
+function renderHardware() {
+  const options = hardware.devices.map(device =>
+    `<option value="${esc(device.key)}" ${device.key === telemetryDevice ? 'selected' : ''}
+      ${device.available ? '' : 'disabled'}>${esc(device.label)}${device.available ? '' : ' · unavailable'}</option>`
+  ).join('');
+  $('#page').innerHTML = head('Compute', 'Hardware telemetry',
+    'View live CPU, Apple GPU, and NVIDIA GPU metrics for this machine.') +
+    `<section class="card">
+      <div class="cardhead"><h2>Device metrics</h2>
+        <div class="formfield"><label for="telemetry-device">Telemetry device</label>
+          <select id="telemetry-device">${options}</select></div>
+      </div>
+      <div id="hardware-metrics" class="cardbody"></div>
+    </section>`;
+  $('#telemetry-device').addEventListener('change', event => {
+    telemetryDevice = event.target.value;
+    refreshHardware();
+  });
+  refreshHardware();
+}
+
+function hardwareStat(label, value) {
+  return `<div class="gpu-stat"><span>${esc(label)}</span><b>${esc(value ?? 'Unavailable')}</b></div>`;
+}
+
+function refreshHardware() {
+  const metrics = $('#hardware-metrics');
+  if (!metrics) return;
+  const mib = value => value == null ? null : `${value.toLocaleString()} MiB`;
+  const percent = value => value == null ? null : `${value}%`;
+  const memory = (used, total) => used == null || total == null ? null : `${mib(used)} / ${mib(total)}`;
+
+  if (telemetryDevice === 'cpu') {
+    const cpu = hardware.cpu;
+    metrics.innerHTML = hardwareStat('System CPU utilization', percent(cpu.utilization_percent)) +
+      hardwareStat('Logical cores', cpu.logical_cores) +
+      hardwareStat('System memory used', memory(cpu.memory_used_mib, cpu.memory_total_mib));
+  } else if (telemetryDevice === 'mps') {
+    const mps = hardware.mps;
+    metrics.innerHTML = hardwareStat('DeepRig tensor memory', mib(mps.tensor_memory_mib)) +
+      hardwareStat('DeepRig Metal driver memory', mib(mps.driver_memory_mib)) +
+      hardwareStat('Recommended Metal working set', mib(mps.recommended_memory_mib)) +
+      '<p class="subtle">For overall Apple GPU utilization, open Activity Monitor → Window → GPU History.</p>';
+  } else {
+    const nvidia = hardware.nvidia;
+    metrics.innerHTML = nvidia.gpus.length ? `<div class="gpu-grid">${nvidia.gpus.map(gpu =>
+      `<article class="card gpu-card"><div class="gpu-name">${esc(gpu.name)}</div>
+      ${hardwareStat('GPU utilization', percent(gpu.utilization_percent))}
+      ${hardwareStat('GPU memory used', memory(gpu.memory_used_mb, gpu.memory_total_mb))}
+      ${hardwareStat('GPU memory free', mib(gpu.memory_free_mb))}</article>`).join('')}</div>` :
+      `<div class="notice warn">${esc(nvidia.message || 'NVIDIA telemetry is unavailable.')}</div>`;
+  }
+}
+function openNewRun(model){$('#newmodal').classList.add('open');if(model)$('#model').value=model;setTimeout(()=>$('#dataset').focus(),20)}function closeNewRun(){$('#newmodal').classList.remove('open')}$('#newmodal').addEventListener('click',e=>{if(e.target.id==='newmodal')closeNewRun()});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeNewRun()});
+async function createRun(e){e.preventDefault();const err=$('#newerr'),submit=$('#submitrun');err.classList.add('hidden');const fd=new FormData(e.target);for(const[k,v]of [...fd.entries()])if(v===''||(v instanceof File&&!v.name))fd.delete(k);submit.disabled=true;submit.textContent='Submitting…';try{const result=await api('/api/experiments',{method:'POST',body:fd});closeNewRun();await loadRows();navigate('experiments');openRun(result.id)}catch(ex){err.textContent=ex.message;err.classList.remove('hidden')}finally{submit.disabled=false;submit.textContent='Start run'}}
+async function loadRows(){rows=await api('/api/experiments')}
+async function openRun(id){if(activePage!=='experiments')navigate('experiments');if(stream){stream.close();stream=null}selectedRun=await api(`/api/experiments/${id}`);renderPage();renderDetail(selectedRun);if(!['completed','failed','cancelled'].includes(selectedRun.status)){stream=new EventSource(`/api/experiments/${id}/stream`);stream.onmessage=e=>{const previous=selectedRun.status;selectedRun=JSON.parse(e.data);loadRows().then(()=>{if(previous!==selectedRun.status)renderPage();renderDetail(selectedRun)});if(['completed','failed','cancelled'].includes(selectedRun.status)){stream.close();stream=null}}}}
+function renderDetail(r){if(activePage!=='experiments'){return}let target=$('#run-detail');if(!target)return;const res=r.result||{},t=res.test||{},hist=r.history||[];target.innerHTML=`<section class="card detail"><div class="cardhead"><div class="detailhead"><div><div class="eyebrow">Run detail · ${esc(r.id)}</div><h2>${esc(r.model)} · ${esc(r.dataset_name)}</h2></div><span class="status ${esc(r.status)}">${esc(r.status)}</span></div><div class="actions">${['queued','running'].includes(r.status)?`<button class="btn sm" onclick="cancelRun('${esc(r.id)}')">Cancel</button>`:`<button class="btn sm" onclick="rerun('${esc(r.id)}')">Run again</button>`}${r.status==='completed'?`<a class="btn sm" href="/api/experiments/${esc(r.id)}/model">Download checkpoint</a><a class="btn sm" href="/api/experiments/${esc(r.id)}/export.csv">Export CSV</a>`:''}</div></div><div class="cardbody">${r.error?`<div class="notice error">${esc(r.error)}</div>`:''}${['queued','running'].includes(r.status)?`<div class="notice">Stage: ${esc(r.stage||'queued')} · ${Math.round((r.progress||0)*100)}%<div class="gpu-meter"><i style="width:${Math.round((r.progress||0)*100)}%"></i></div></div>`:''}${r.status==='completed'?`<div class="metrics">${[['Accuracy',t.accuracy],['Precision',t.precision],['Recall',t.recall],['Macro F1',t.f1]].map(([k,v])=>`<div class="metric"><strong>${pct(v)}</strong><span>${k} · test set</span></div>`).join('')}<div class="metric"><strong>${secs(res.total_seconds)}</strong><span>Runtime · ${esc(res.device||'')}</span></div></div><div class="subtle">Held-out test set: ${res.splits?.test??'—'} images · ${res.splits?.train??'—'} train · ${res.splits?.val??'—'} validation · ${esc(res.weights||'random initialization')}</div>`:''}<h3 class="sectiontitle" style="margin-top:20px">Training history</h3><div class="chartbox"><canvas id="detail-chart" aria-label="Training and validation metrics"></canvas></div>${hist.length?`<div class="tablewrap"><table><thead><tr><th>Epoch</th><th class="num">Train loss</th><th class="num">Train acc</th><th class="num">Val loss</th><th class="num">Val acc</th><th class="num">Seconds</th></tr></thead><tbody>${hist.map(h=>`<tr><td>${h.epoch}</td><td class="num">${Number(h.train_loss).toFixed(4)}</td><td class="num">${pct(h.train_acc)}</td><td class="num">${Number(h.val_loss).toFixed(4)}</td><td class="num">${pct(h.val_acc)}</td><td class="num">${Math.round(h.seconds)}</td></tr>`).join('')}</tbody></table></div>`:''}${r.status==='completed'?evaluationHTML(res,r.id)+reviewPanel(r):''}<h3 class="sectiontitle">Run log</h3><pre class="logs">${esc((r.log||[]).join('\n')||'No log messages yet.')}</pre><div class="subtle" style="margin-top:10px">Config: <code>${esc(JSON.stringify(r.config))}</code>${r.mlflow_run_id?` · MLflow run <code>${esc(r.mlflow_run_id)}</code>`:''}</div></div></section>`;
+  const canvas=$('#detail-chart');if(canvas&&window.Chart){if(chart)chart.destroy();chart=new Chart(canvas,{type:'line',data:{labels:hist.map(h=>`Epoch ${h.epoch}`),datasets:[{label:'Train loss',data:hist.map(h=>h.train_loss),borderColor:'#8394a0',yAxisID:'loss',tension:.25},{label:'Validation loss',data:hist.map(h=>h.val_loss),borderColor:'#d58a39',yAxisID:'loss',tension:.25},{label:'Validation accuracy',data:hist.map(h=>h.val_acc),borderColor:'#128477',yAxisID:'acc',tension:.25}]},options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{position:'bottom'}},scales:{loss:{beginAtZero:true,title:{display:true,text:'Loss'}},acc:{position:'right',min:0,max:1,grid:{drawOnChartArea:false},title:{display:true,text:'Accuracy'}}}}})}}
+function evaluationHTML(res,id){const t=res.test||{},classes=res.classes||[],matrix=t.confusion_matrix||[];const maximum=Math.max(1,...matrix.flat());const cm=matrix.map((row,i)=>`<tr><th>${esc(classes[i])}</th>${row.map((v,j)=>`<td style="text-align:center;background:rgba(18,132,119,${(v/maximum*.5).toFixed(2)})">${v}</td>`).join('')}</tr>`).join('');const rows=(t.per_class||[]).map((m,i)=>`<tr><td>${esc(m.class||classes[i])}</td><td class="num">${pct(m.precision)}</td><td class="num">${pct(m.recall)}</td><td class="num">${pct(m.f1)}</td><td class="num">${m.support}</td></tr>`).join('');return `<div class="grid" style="margin:18px 0"><section class="card"><div class="cardhead"><h2>Confusion matrix</h2><span class="subtle">Rows: true class · columns: predicted</span></div><div class="tablewrap cardbody"><table><thead><tr><th></th>${classes.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${cm}</tbody></table></div></section><section class="card"><div class="cardhead"><h2>Per-class metrics</h2></div><div class="tablewrap"><table><thead><tr><th>Class</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">F1</th><th class="num">Support</th></tr></thead><tbody>${rows}</tbody></table></div></section></div><section class="card" style="margin:18px 0"><div class="cardhead"><h2>REST prediction</h2><a class="subtle" href="/docs" target="_blank">FastAPI docs ↗</a></div><div class="cardbody"><p class="subtle">Send one image to this run’s trained checkpoint using the DeepRig REST inference endpoint.</p><form class="actions" onsubmit="predictImage(event,'${esc(id)}')"><input type="file" name="image" accept="image/*" required><select name="top_k"><option value="3">Top 3</option><option value="5">Top 5</option><option value="1">Top 1</option></select><button class="btn sm primary">Predict</button></form><div id="prediction-output" class="subtle" style="margin-top:11px"></div></div></section>`}
+async function predictImage(e,id){e.preventDefault();const out=$('#prediction-output');out.textContent='Predicting…';try{const result=await api(`/api/experiments/${id}/predict`,{method:'POST',body:new FormData(e.target)});out.innerHTML=`<b>Prediction: ${esc(result.predicted_class)} (${pct(result.confidence)})</b> · ${result.predictions.map(p=>`${esc(p.class)} ${pct(p.confidence)}`).join(' · ')}`}catch(ex){out.textContent=ex.message}}
+function reviewPanel(r){return `<div class="card" style="margin:18px 0 0;background:#fbfcfd"><div class="cardhead"><h2>Supervisor review</h2>${r.review_decision?`<span class="pill ${esc(r.review_decision)}">${esc(r.review_decision.replace('_',' '))}</span>`:''}</div><div class="cardbody"><p class="subtle">Record a review decision and a note for the project team.</p><form id="reviewform" onsubmit="submitReview(event,'${esc(r.id)}')"><div class="formgrid"><div class="formfield"><label for="decision">Decision</label><select id="decision" name="decision">${[['reviewed','Reviewed'],['accepted','Accepted'],['changes_requested','Changes requested']].map(([v,l])=>`<option value="${v}" ${r.review_decision===v?'selected':''}>${l}</option>`).join('')}</select></div><div class="formfield"><label for="reviewer">Reviewer</label><input id="reviewer" name="reviewer" value="${esc(r.reviewed_by||'Supervisor')}"></div><div class="formfield wide"><label for="comment">Review note</label><input id="comment" name="comment" value="${esc(r.review_comment||'')}" placeholder="Add feedback for the researcher"></div></div><button class="btn sm primary">Save review</button></form></div></div>`}
+async function submitReview(e,id){e.preventDefault();try{await api(`/api/experiments/${id}/review`,{method:'POST',body:new FormData(e.target)});await loadRows();openRun(id)}catch(ex){alert(ex.message)}}
+async function cancelRun(id){await api(`/api/experiments/${id}/cancel`,{method:'POST'});await loadRows();openRun(id)}async function rerun(id){const r=await api(`/api/experiments/${id}/rerun`,{method:'POST'});openRun(r.id)}
+function updateCompare(){const n=$$('.compare-check:checked').length;const box=$('#comparebox');if(box){box.classList.toggle('hidden',n<2);$('#comparecount').textContent=n}}
+async function compareSelected(){const ids=$$('.compare-check:checked').map(x=>x.value);const qs=ids.map(id=>'ids='+encodeURIComponent(id)).join('&');const data=await api('/api/experiments/compare?'+qs);$('#compare-result').innerHTML=`<section class="card" style="margin-top:15px"><div class="cardhead"><h2>Run comparison</h2><button class="btn sm" onclick="$('#compare-result').innerHTML='';">Close</button></div>${data.runs.length?`<div class="tablewrap"><table><thead><tr><th>Run</th><th>Model</th><th>Dataset</th><th class="num">Accuracy</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">F1</th><th class="num">Duration</th></tr></thead><tbody>${data.runs.map(r=>`<tr><td><a onclick="openRun('${esc(r.id)}')">${esc(r.id)}</a></td><td>${esc(r.model)}</td><td>${esc(r.dataset_name)}</td><td class="num">${pct(r.metrics.accuracy)}</td><td class="num">${pct(r.metrics.precision)}</td><td class="num">${pct(r.metrics.recall)}</td><td class="num">${pct(r.metrics.f1)}</td><td class="num">${secs(r.total_seconds)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Select at least two completed runs.</div>'}</section>`;$('#compare-result').scrollIntoView({behavior:'smooth',block:'start'})}
+init().catch(e=>{$('#page').innerHTML=`<div class="notice error">Could not load the DeepRig workspace: ${esc(e.message)}</div>`});
+</script>
+</body>
+</html>
