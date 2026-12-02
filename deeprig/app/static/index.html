@@ -437,24 +437,45 @@ async function openRun(id) {
     if (finished(selectedRun.status)) { events.close(); stream = null; }
   };
 }
-const expandedConfigurations = new Set();
+const collapsedConfigurations = new Set();
 document.addEventListener('toggle', event => {
   const panel = event.target;
   if (!panel.matches('details.run-config') || !panel.isConnected) return;
-  if (panel.open) expandedConfigurations.add(panel.dataset.run);
-  else expandedConfigurations.delete(panel.dataset.run);
+  if (panel.open) collapsedConfigurations.delete(panel.dataset.run);
+  else collapsedConfigurations.add(panel.dataset.run);
 }, true);
 
 function runConfiguration(run) {
   const result = run.result || {};
-  const config = {...run.config, ...result.config};
+  const config = {classifier: 'linear', mlp_activation: 'relu', classifier_bias: true, ...run.config, ...result.config};
   const snapshot = {...config};
   const deviceLog = (run.log || []).slice().reverse().find(line => line.startsWith('Device: '));
+  const device = result.device || deviceLog?.slice(8).trim();
+  const date = value => value == null ? undefined : new Date(value * 1000).toLocaleString();
+  const backbone = models.find(model => model.key === config.model)?.name || config.model;
+  const classifier = [...$('#classifier').options].find(option => option.value === config.classifier)?.text || config.classifier;
+  const trainingMode = mode => ({adapter: 'Frozen backbone + adapter', finetune: 'Full fine-tuning'})[mode] ?? mode;
+  const formattedValues = {
+    model: backbone,
+    classifier,
+    training_mode: trainingMode(config.training_mode),
+    device: config.device === 'auto' ? 'Automatic' : config.device ? runDeviceLabel(config.device) : undefined,
+    image_size: config.image_size == null ? undefined : `${config.image_size} × ${config.image_size}`,
+    mlp_dropout: config.mlp_dropout == null ? undefined : pct(config.mlp_dropout),
+    mlp_activation: ({relu: 'ReLU', gelu: 'GELU', tanh: 'Tanh'})[config.mlp_activation] ?? config.mlp_activation,
+    val_split: config.val_split == null ? undefined : pct(config.val_split),
+    test_split: config.test_split == null ? undefined : pct(config.test_split),
+  };
   const runtime = [
-    ['Device used', result.device || deviceLog?.slice(8).trim()],
-    ['Training mode used', result.actual_training_mode],
+    ['Device used', device ? runDeviceLabel(device) : undefined],
+    ['Training mode used', trainingMode(result.actual_training_mode)],
     ['Initial weights', result.weights ?? (result.weights === null ? 'Random initialization' : undefined)],
-    ['Dataset', run.dataset_name], ['Dataset folder', run.dataset_dir]
+    ['Created', date(run.created_at)], ['Started', date(run.started_at)], ['Finished', date(run.finished_at)]
+  ];
+  const dataset = [
+    ['Dataset', run.dataset_name], ['Dataset folder', run.dataset_dir], ['Classes', result.classes?.length],
+    ['Training images', result.splits?.train], ['Validation images', result.splits?.val],
+    ['Test images', result.splits?.test]
   ];
   const groups = [
     ['Classifier', {classifier:'Classifier type', mlp_hidden:'Hidden layer widths', mlp_activation:'Hidden activation', mlp_dropout:'Hidden layer dropout', classifier_bias:'Output bias'}],
@@ -470,19 +491,19 @@ function runConfiguration(run) {
     });
     return `<section><h4>${esc(title)}</h4><dl>${fields.join('')}</dl></section>`;
   }
-  const sections = [section('Run context', runtime)];
+  const sections = [section('Run details', runtime), section('Dataset and split', dataset)];
   for (const [title, labels] of groups) {
     const entries = [];
     for (const [key, label] of Object.entries(labels)) {
       delete snapshot[key];
       if (config.classifier === 'linear' && key.startsWith('mlp_')) continue;
-      entries.push([label, config[key]]);
+      entries.push([label, formattedValues[key] ?? config[key]]);
     }
     sections.push(section(title, entries));
   }
   if (Object.keys(snapshot).length) sections.push(section('Additional settings', Object.entries(snapshot)));
-  const preview = [config.classifier?.replaceAll('_', ' '), runtime[0][1]].filter(Boolean).join(' · ');
-  return `<details class="run-config" data-run="${esc(run.id)}" ${expandedConfigurations.has(run.id) ? 'open' : ''}>
+  const preview = [classifier, runtime[0][1]].filter(Boolean).join(' · ');
+  return `<details class="run-config" data-run="${esc(run.id)}" ${collapsedConfigurations.has(run.id) ? '' : 'open'}>
     <summary>Run configuration<small>${esc(preview)}</small></summary>
     <div class="config-groups">${sections.join('')}</div>
   </details>`;
