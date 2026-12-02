@@ -18,7 +18,7 @@ import torch
 from torchvision import transforms
 
 from . import db, worker
-from .models import SUPPORTED, catalog, build_model, get_weights
+from .models import SUPPORTED, catalog, build_model, get_weights, classifier_widths, ConfigError
 from .pipeline import Config, make_transforms
 from .hardware import gpu_snapshot, hardware_snapshot, resolve_device
 from . import tracking
@@ -86,13 +86,17 @@ async def create_experiment(
     val_split: Optional[float] = Form(None),
     test_split: Optional[float] = Form(None),
     seed: Optional[int] = Form(None),
+    classifier: str = Form("linear"),
+    mlp_hidden: str = Form("256"),
+    mlp_dropout: float = Form(0.2),
     device: str = Form("auto"),
 ):
     if model.lower() not in SUPPORTED:
         raise HTTPException(400, f"Unknown model. Choose one of: {', '.join(SUPPORTED)}")
     try:
         resolve_device(device)
-    except ValueError as exc:
+        classifier_widths(classifier, mlp_hidden, mlp_dropout)
+    except (ValueError, ConfigError) as exc:
         raise HTTPException(400, str(exc)) from exc
     exp_id = uuid.uuid4().hex[:10]
 
@@ -121,7 +125,8 @@ async def create_experiment(
     overrides = dict(epochs=epochs, batch_size=batch_size, lr=lr, optimizer=optimizer,
                      image_size=image_size, pretrained=pretrained, training_mode=training_mode,
                      adapter_dim=adapter_dim, augment=augment, val_split=val_split,
-                     test_split=test_split, seed=seed, device=device)
+                     test_split=test_split, seed=seed, device=device, classifier=classifier,
+                     mlp_hidden=mlp_hidden, mlp_dropout=mlp_dropout)
     cfg = Config(model=model.lower(), **{k: v for k, v in overrides.items() if v is not None})
     db.create(id=exp_id, model=cfg.model, dataset_name=dataset_name,
               dataset_dir=dataset_dir, config=asdict(cfg))
@@ -214,12 +219,29 @@ def review_experiment(exp_id: str, decision: str = Form(...), comment: str = For
     return db.get(exp_id)
 
 
+def control_experiment(exp_id, action):
+    try:
+        worker.control(exp_id, action)
+    except KeyError as exc:
+        raise HTTPException(404, "Experiment not found.") from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"ok": True}
+
+
+@app.post("/api/experiments/{exp_id}/pause")
+def pause_experiment(exp_id: str):
+    return control_experiment(exp_id, "pause")
+
+
+@app.post("/api/experiments/{exp_id}/resume")
+def resume_experiment(exp_id: str):
+    return control_experiment(exp_id, "resume")
+
+
 @app.post("/api/experiments/{exp_id}/cancel")
 def cancel_experiment(exp_id: str):
-    if not db.get(exp_id):
-        raise HTTPException(404, "Experiment not found.")
-    worker.cancel(exp_id)
-    return {"ok": True}
+    return control_experiment(exp_id, "cancel")
 
 
 @app.post("/api/experiments/{exp_id}/rerun")
@@ -282,7 +304,8 @@ async def predict(exp_id: str, image: UploadFile = File(...), top_k: int = Form(
     device = resolve_device()
     model, _, _ = build_model(cfg.model, len(checkpoint["classes"]), pretrained=False,
                               training_mode=actual_mode, adapter_dim=cfg.adapter_dim,
-                              force_adapter=actual_mode == "adapter")
+                              force_adapter=actual_mode == "adapter", classifier=cfg.classifier,
+                              mlp_hidden=cfg.mlp_hidden, mlp_dropout=cfg.mlp_dropout)
     model.load_state_dict(checkpoint["state_dict"])
     model.to(device).eval()
     weights = get_weights(cfg.model, cfg.pretrained)

@@ -49,6 +49,9 @@ class Config:
     seed: int = 42
     num_workers: int = 0
     device: str = "auto"
+    classifier: str = "linear"
+    mlp_hidden: str = "256"
+    mlp_dropout: float = 0.2
 
 
 # --------------------------------------------------------------------------- data
@@ -271,7 +274,8 @@ def run_pipeline(dataset_dir, cfg: Config, run_dir, emit=lambda *a, **k: None, s
         # 3. build model ----------------------------------------------------
         emit("stage", name="build", message=f"Building {cfg.model}")
         model, used_weights, actual_training_mode = build_model(cfg.model, len(classes), cfg.pretrained, cfg.training_mode,
-                                          cfg.adapter_dim,
+                                          cfg.adapter_dim, classifier=cfg.classifier,
+                                          mlp_hidden=cfg.mlp_hidden, mlp_dropout=cfg.mlp_dropout,
                                           log=lambda m: emit("log", message=m))
         model.to(device)
         criterion = nn.CrossEntropyLoss()

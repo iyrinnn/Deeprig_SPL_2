@@ -27,6 +27,10 @@ The workspace exposes ten torchvision backbones: ResNet-18, ResNet-34, ResNet-50
 
 Each run can use a frozen pretrained backbone with DeepRig's 512-dimensional adapter, or fine-tune the full backbone. If pretrained weights cannot be loaded, an adapter run falls back to full fine-tuning and records the choice in its run log.
 
+## Multiple instance learning
+
+In **New run → Classifier**, choose **Multiple instance learning · mean pooling** or **Multiple instance learning · attention pooling**. Each image forms a bag of four quadrant patches with one label from its class folder. The backbone and configurable MLP encode each patch. Mean pooling averages the four embeddings. Attention pooling learns a weight for each patch before combining them. Both produce one prediction per image.
+
 ## Dataset format
 
 Upload a ZIP or point DeepRig at a local folder. With one folder per class, DeepRig creates a stratified train/validation/test split. To use existing splits, supply `train/`, `val/`, and `test/`, each with the same class folders. DeepRig validates the image folders and logs unreadable files.

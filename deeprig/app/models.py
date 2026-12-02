@@ -132,8 +132,66 @@ class MpsAdaptiveAvgPool2d(nn.AdaptiveAvgPool2d):
         return features
 
 
+def classifier_widths(kind, hidden, dropout):
+    if kind not in {"linear", "mlp", "attention_mlp", "mil_mean", "mil_attention"}:
+        raise ConfigError("Unknown classifier.")
+    if kind == "linear":
+        return []
+    try:
+        widths = [int(value.strip()) for value in hidden.split(",")]
+    except ValueError as exc:
+        raise ConfigError("Enter comma-separated hidden layer widths.") from exc
+    if not 1 <= len(widths) <= 6 or any(not 1 <= width <= 4096 for width in widths):
+        raise ConfigError("Choose 1–6 hidden layers with 1–4096 units each.")
+    if not 0 <= dropout < 1:
+        raise ConfigError("Dropout must be between 0 (inclusive) and 1 (exclusive).")
+    return widths
+
+
+class FeatureClassifier(nn.Module):
+    def __init__(self, encoder, features, classes, kind, widths, dropout):
+        super().__init__()
+        self.encoder = encoder
+        self.kind = kind
+        layers = []
+        for width in widths:
+            layers.extend([nn.Linear(features, width), nn.ReLU(), nn.Dropout(dropout)])
+            features = width
+        self.mlp = nn.Sequential(*layers)
+        if kind == "mil_attention":
+            self.attention = nn.Sequential(nn.Linear(features, 64), nn.Tanh(), nn.Linear(64, 1))
+        elif kind == "attention_mlp":
+            self.gate = nn.Sequential(nn.Linear(features, features), nn.Sigmoid())
+        self.output = nn.Linear(features, classes)
+
+    def forward(self, images):
+        batch, channels, height, width = images.shape
+        if self.kind.startswith("mil_"):
+            # Pad odd dimensions so every pixel belongs to one of four instances.
+            padded = nn.functional.pad(images, (0, width % 2, 0, height % 2), mode="replicate")
+            h, w = padded.shape[-2] // 2, padded.shape[-1] // 2
+            patches = padded.reshape(batch, channels, 2, h, 2, w).permute(0, 2, 4, 1, 3, 5)
+            images = patches.reshape(batch * 4, channels, h, w)
+            if min(h, w) < 32:
+                images = nn.functional.interpolate(images, size=(max(32,h), max(32,w)),
+                                                   mode="bilinear", align_corners=False)
+        features = self.mlp(self.encoder(images))
+        if self.kind.startswith("mil_"):
+            instances = features.reshape(batch, 4, -1)
+            if self.kind == "mil_attention":
+                weights = self.attention(instances).softmax(dim=1)
+                features = (instances * weights).sum(dim=1)
+            else:
+                features = instances.mean(dim=1)
+        elif self.kind == "attention_mlp":
+            features = features * self.gate(features)
+        return self.output(features)
+
+
 def build_model(name: str, num_classes: int, pretrained: bool = True, training_mode: str = "adapter",
-                adapter_dim: int = 512, force_adapter: bool = False, log=print):
+                adapter_dim: int = 512, force_adapter: bool = False, log=print,
+                classifier="linear", mlp_hidden="256", mlp_dropout=0.2):
+    widths = classifier_widths(classifier, mlp_hidden, mlp_dropout)
     name = name.lower().strip()
     if name not in REGISTRY:
         raise ConfigError(f"Unknown model '{name}'. Choose one of: {', '.join(SUPPORTED)}")
@@ -154,8 +212,14 @@ def build_model(name: str, num_classes: int, pretrained: bool = True, training_m
 
     if training_mode == "adapter" and (weights is not None or force_adapter):
         in_features = strip_classifier(model)
-        return AdaptedClassifier(model, in_features, num_classes, adapter_dim), weights, "adapter"
-    replace_classifier(model, num_classes)
-    if training_mode == "adapter":
-        log("Adapter mode requires pretrained weights; using full fine-tuning for this run.")
-    return model, weights, "finetune"
+        model = AdaptedClassifier(model, in_features, num_classes, adapter_dim)
+        mode = "adapter"
+    else:
+        replace_classifier(model, num_classes)
+        mode = "finetune"
+        if training_mode == "adapter":
+            log("Adapter mode requires pretrained weights; using full fine-tuning for this run.")
+    if classifier != "linear":
+        features = strip_classifier(model)
+        model = FeatureClassifier(model, features, num_classes, classifier, widths, mlp_dropout)
+    return model, weights, mode
