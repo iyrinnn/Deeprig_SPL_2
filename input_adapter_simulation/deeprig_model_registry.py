@@ -1,5 +1,3 @@
-"""Load model definitions from the user-editable model_registry.json file."""
-
 import json
 from pathlib import Path
 from typing import Any, Dict, Tuple
@@ -10,6 +8,7 @@ ALIASES = {
     "vggnet": "vgg16",
     "vgg_net": "vgg16",
     "mobilenetv3": "mobilenet_v3",
+    "vit": "vit_b_16",
 }
 
 

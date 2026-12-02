@@ -18,5 +18,9 @@
   "vgg16": {
     "torchvision_model": "vgg16",
     "weights": "DEFAULT"
+  },
+  "vit_b_16": {
+    "torchvision_model": "vit_b_16",
+    "weights": "DEFAULT"
   }
 }
