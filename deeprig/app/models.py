@@ -52,20 +52,20 @@ def get_weights(name: str, pretrained: bool = True):
     return weights_enum.DEFAULT
 
 
-def replace_classifier(model: nn.Module, num_classes: int) -> int:
+def replace_classifier(model: nn.Module, num_classes: int, bias=True) -> int:
     """Replace the final Linear layer and return its input feature count."""
     for head_name in ("classifier", "fc", "head"):
         head = getattr(model, head_name, None)
         if isinstance(head, nn.Linear):
             in_features = head.in_features
-            setattr(model, head_name, nn.Linear(in_features, num_classes))
+            setattr(model, head_name, nn.Linear(in_features, num_classes, bias=bias))
             return in_features
         if isinstance(head, nn.Sequential):
             layers = list(head.children())
             for i in range(len(layers) - 1, -1, -1):
                 if isinstance(layers[i], nn.Linear):
                     in_features = layers[i].in_features
-                    layers[i] = nn.Linear(in_features, num_classes)
+                    layers[i] = nn.Linear(in_features, num_classes, bias=bias)
                     setattr(model, head_name, nn.Sequential(*layers))
                     return in_features
     raise ConfigError(f"Could not find a replaceable classifier in {type(model).__name__}.")
@@ -93,13 +93,13 @@ def strip_classifier(model: nn.Module) -> int:
 class AdaptedClassifier(nn.Module):
     """Frozen pretrained backbone with DeepRig's shared 512-D adapter head."""
 
-    def __init__(self, backbone: nn.Module, in_features: int, num_classes: int, adapter_dim: int = 512):
+    def __init__(self, backbone: nn.Module, in_features: int, num_classes: int, adapter_dim: int = 512, bias=True):
         super().__init__()
         self.backbone = backbone
         for parameter in self.backbone.parameters():
             parameter.requires_grad_(False)
         self.adapter = nn.Sequential(nn.Linear(in_features, adapter_dim), nn.ReLU(inplace=True), nn.Dropout(0.2))
-        self.classifier = nn.Linear(adapter_dim, num_classes)
+        self.classifier = nn.Linear(adapter_dim, num_classes, bias=bias)
         self.backbone.eval()
 
     def train(self, mode: bool = True):
@@ -132,7 +132,12 @@ class MpsAdaptiveAvgPool2d(nn.AdaptiveAvgPool2d):
         return features
 
 
-def classifier_widths(kind, hidden, dropout):
+ACTIVATIONS = {"relu": nn.ReLU, "gelu": nn.GELU, "tanh": nn.Tanh}
+
+
+def classifier_widths(kind, hidden, dropout, activation="relu"):
+    if activation not in ACTIVATIONS:
+        raise ConfigError("Choose ReLU, GELU or Tanh for the classifier activation.")
     if kind not in {"linear", "mlp", "attention_mlp", "mil_mean", "mil_attention"}:
         raise ConfigError("Unknown classifier.")
     if kind == "linear":
@@ -149,20 +154,20 @@ def classifier_widths(kind, hidden, dropout):
 
 
 class FeatureClassifier(nn.Module):
-    def __init__(self, encoder, features, classes, kind, widths, dropout):
+    def __init__(self, encoder, features, classes, kind, widths, dropout, activation, bias):
         super().__init__()
         self.encoder = encoder
         self.kind = kind
         layers = []
         for width in widths:
-            layers.extend([nn.Linear(features, width), nn.ReLU(), nn.Dropout(dropout)])
+            layers.extend([nn.Linear(features, width), ACTIVATIONS[activation](), nn.Dropout(dropout)])
             features = width
         self.mlp = nn.Sequential(*layers)
         if kind == "mil_attention":
             self.attention = nn.Sequential(nn.Linear(features, 64), nn.Tanh(), nn.Linear(64, 1))
         elif kind == "attention_mlp":
             self.gate = nn.Sequential(nn.Linear(features, features), nn.Sigmoid())
-        self.output = nn.Linear(features, classes)
+        self.output = nn.Linear(features, classes, bias=bias)
 
     def forward(self, images):
         batch, channels, height, width = images.shape
@@ -190,8 +195,9 @@ class FeatureClassifier(nn.Module):
 
 def build_model(name: str, num_classes: int, pretrained: bool = True, training_mode: str = "adapter",
                 adapter_dim: int = 512, force_adapter: bool = False, log=print,
-                classifier="linear", mlp_hidden="256", mlp_dropout=0.2):
-    widths = classifier_widths(classifier, mlp_hidden, mlp_dropout)
+                classifier="linear", mlp_hidden="256", mlp_dropout=0.2,
+                mlp_activation="relu", classifier_bias=True):
+    widths = classifier_widths(classifier, mlp_hidden, mlp_dropout, mlp_activation)
     name = name.lower().strip()
     if name not in REGISTRY:
         raise ConfigError(f"Unknown model '{name}'. Choose one of: {', '.join(SUPPORTED)}")
@@ -212,14 +218,15 @@ def build_model(name: str, num_classes: int, pretrained: bool = True, training_m
 
     if training_mode == "adapter" and (weights is not None or force_adapter):
         in_features = strip_classifier(model)
-        model = AdaptedClassifier(model, in_features, num_classes, adapter_dim)
+        model = AdaptedClassifier(model, in_features, num_classes, adapter_dim, bias=classifier_bias)
         mode = "adapter"
     else:
-        replace_classifier(model, num_classes)
+        replace_classifier(model, num_classes, bias=classifier_bias)
         mode = "finetune"
         if training_mode == "adapter":
             log("Adapter mode requires pretrained weights; using full fine-tuning for this run.")
     if classifier != "linear":
         features = strip_classifier(model)
-        model = FeatureClassifier(model, features, num_classes, classifier, widths, mlp_dropout)
+        model = FeatureClassifier(model, features, num_classes, classifier, widths, mlp_dropout,
+                                  mlp_activation, classifier_bias)
     return model, weights, mode

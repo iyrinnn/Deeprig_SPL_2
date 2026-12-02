@@ -89,13 +89,15 @@ async def create_experiment(
     classifier: str = Form("linear"),
     mlp_hidden: str = Form("256"),
     mlp_dropout: float = Form(0.2),
+    mlp_activation: str = Form("relu"),
+    classifier_bias: bool = Form(True),
     device: str = Form("auto"),
 ):
     if model.lower() not in SUPPORTED:
         raise HTTPException(400, f"Unknown model. Choose one of: {', '.join(SUPPORTED)}")
     try:
         resolve_device(device)
-        classifier_widths(classifier, mlp_hidden, mlp_dropout)
+        classifier_widths(classifier, mlp_hidden, mlp_dropout, mlp_activation)
     except (ValueError, ConfigError) as exc:
         raise HTTPException(400, str(exc)) from exc
     exp_id = uuid.uuid4().hex[:10]
@@ -126,6 +128,7 @@ async def create_experiment(
                      image_size=image_size, pretrained=pretrained, training_mode=training_mode,
                      adapter_dim=adapter_dim, augment=augment, val_split=val_split,
                      test_split=test_split, seed=seed, device=device, classifier=classifier,
+                     classifier_bias=classifier_bias, mlp_activation=mlp_activation,
                      mlp_hidden=mlp_hidden, mlp_dropout=mlp_dropout)
     cfg = Config(model=model.lower(), **{k: v for k, v in overrides.items() if v is not None})
     db.create(id=exp_id, model=cfg.model, dataset_name=dataset_name,
@@ -305,6 +308,7 @@ async def predict(exp_id: str, image: UploadFile = File(...), top_k: int = Form(
     model, _, _ = build_model(cfg.model, len(checkpoint["classes"]), pretrained=False,
                               training_mode=actual_mode, adapter_dim=cfg.adapter_dim,
                               force_adapter=actual_mode == "adapter", classifier=cfg.classifier,
+                              classifier_bias=cfg.classifier_bias, mlp_activation=cfg.mlp_activation,
                               mlp_hidden=cfg.mlp_hidden, mlp_dropout=cfg.mlp_dropout)
     model.load_state_dict(checkpoint["state_dict"])
     model.to(device).eval()

@@ -51,6 +51,8 @@ class Config:
     device: str = "auto"
     classifier: str = "linear"
     mlp_hidden: str = "256"
+    mlp_activation: str = "relu"
+    classifier_bias: bool = True
     mlp_dropout: float = 0.2
 
 
@@ -275,6 +277,7 @@ def run_pipeline(dataset_dir, cfg: Config, run_dir, emit=lambda *a, **k: None, s
         emit("stage", name="build", message=f"Building {cfg.model}")
         model, used_weights, actual_training_mode = build_model(cfg.model, len(classes), cfg.pretrained, cfg.training_mode,
                                           cfg.adapter_dim, classifier=cfg.classifier,
+                                          mlp_activation=cfg.mlp_activation, classifier_bias=cfg.classifier_bias,
                                           mlp_hidden=cfg.mlp_hidden, mlp_dropout=cfg.mlp_dropout,
                                           log=lambda m: emit("log", message=m))
         model.to(device)
