@@ -1,0 +1,232 @@
+"""Supported torchvision image-classification backbones for DeepRig."""
+
+from dataclasses import dataclass, asdict
+
+import torch
+import torch.nn as nn
+from torchvision import models as tvm
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    key: str
+    name: str
+    family: str
+    torchvision_name: str
+    description: str
+    size: str
+
+
+# Includes the models already benchmarked in this workspace, the earlier CLI
+# catalogue, and DenseNet121 used as an extensible torchvision example.
+SPECS = [
+    ModelSpec("resnet18", "ResNet-18", "ResNet", "resnet18", "Residual CNN · compact baseline", "11.7M"),
+    ModelSpec("resnet34", "ResNet-34", "ResNet", "resnet34", "Residual CNN · deeper baseline", "21.8M"),
+    ModelSpec("resnet50", "ResNet-50", "ResNet", "resnet50", "Residual CNN · high-capacity benchmark", "25.6M"),
+    ModelSpec("efficientnet_b0", "EfficientNet-B0", "EfficientNet", "efficientnet_b0", "Compound-scaled CNN · benchmark model", "5.3M"),
+    ModelSpec("efficientnet_b1", "EfficientNet-B1", "EfficientNet", "efficientnet_b1", "Compound-scaled CNN · larger variant", "7.8M"),
+    ModelSpec("mobilenet_v2", "MobileNet-V2", "MobileNet", "mobilenet_v2", "Mobile CNN · efficient baseline", "3.5M"),
+    ModelSpec("mobilenet_v3_small", "MobileNet-V3 Small", "MobileNet", "mobilenet_v3_small", "Mobile CNN · low-resource option", "2.5M"),
+    ModelSpec("mobilenet_v3_large", "MobileNet-V3 Large", "MobileNet", "mobilenet_v3_large", "Mobile CNN · benchmark variant", "5.5M"),
+    ModelSpec("vgg16", "VGG-16", "VGG", "vgg16", "Classic deep CNN · benchmark model", "138.4M"),
+    ModelSpec("densenet121", "DenseNet-121", "DenseNet", "densenet121", "Dense connectivity · compact research option", "8.0M"),
+]
+REGISTRY = {spec.key: spec for spec in SPECS}
+SUPPORTED = list(REGISTRY)
+
+
+class ConfigError(Exception):
+    """A supported model or training option was configured incorrectly."""
+
+
+def catalog():
+    return [asdict(spec) for spec in SPECS]
+
+
+def get_weights(name: str, pretrained: bool = True):
+    """Return the official torchvision weights preset when it is available."""
+    if not pretrained:
+        return None
+    tv_name = REGISTRY[name].torchvision_name
+    weights_enum = tvm.get_model_weights(tv_name)
+    return weights_enum.DEFAULT
+
+
+def replace_classifier(model: nn.Module, num_classes: int, bias=True) -> int:
+    """Replace the final Linear layer and return its input feature count."""
+    for head_name in ("classifier", "fc", "head"):
+        head = getattr(model, head_name, None)
+        if isinstance(head, nn.Linear):
+            in_features = head.in_features
+            setattr(model, head_name, nn.Linear(in_features, num_classes, bias=bias))
+            return in_features
+        if isinstance(head, nn.Sequential):
+            layers = list(head.children())
+            for i in range(len(layers) - 1, -1, -1):
+                if isinstance(layers[i], nn.Linear):
+                    in_features = layers[i].in_features
+                    layers[i] = nn.Linear(in_features, num_classes, bias=bias)
+                    setattr(model, head_name, nn.Sequential(*layers))
+                    return in_features
+    raise ConfigError(f"Could not find a replaceable classifier in {type(model).__name__}.")
+
+
+def strip_classifier(model: nn.Module) -> int:
+    """Replace the final Linear layer with Identity for feature extraction."""
+    for head_name in ("classifier", "fc", "head"):
+        head = getattr(model, head_name, None)
+        if isinstance(head, nn.Linear):
+            in_features = head.in_features
+            setattr(model, head_name, nn.Identity())
+            return in_features
+        if isinstance(head, nn.Sequential):
+            layers = list(head.children())
+            for i in range(len(layers) - 1, -1, -1):
+                if isinstance(layers[i], nn.Linear):
+                    in_features = layers[i].in_features
+                    layers[i] = nn.Identity()
+                    setattr(model, head_name, nn.Sequential(*layers))
+                    return in_features
+    raise ConfigError(f"Could not find a replaceable classifier in {type(model).__name__}.")
+
+
+class AdaptedClassifier(nn.Module):
+    """Frozen pretrained backbone with DeepRig's shared 512-D adapter head."""
+
+    def __init__(self, backbone: nn.Module, in_features: int, num_classes: int, adapter_dim: int = 512, bias=True):
+        super().__init__()
+        self.backbone = backbone
+        for parameter in self.backbone.parameters():
+            parameter.requires_grad_(False)
+        self.adapter = nn.Sequential(nn.Linear(in_features, adapter_dim), nn.ReLU(inplace=True), nn.Dropout(0.2))
+        self.classifier = nn.Linear(adapter_dim, num_classes, bias=bias)
+        self.backbone.eval()
+
+    def train(self, mode: bool = True):
+        super().train(mode)
+        self.backbone.eval()
+        return self
+
+    def forward(self, images):
+        with torch.no_grad():
+            features = self.backbone(images)
+        if features.ndim > 2:
+            features = torch.flatten(features, start_dim=1)
+        return self.classifier(self.adapter(features))
+
+
+class MpsAdaptiveAvgPool2d(nn.AdaptiveAvgPool2d):
+    def forward(self, features):
+        height, width = features.shape[-2:]
+        out_height, out_width = self.output_size
+        if features.device.type != "mps" or (height % out_height == 0 and width % out_width == 0):
+            return super().forward(features)
+        # Use the same floor/ceil bin boundaries as adaptive pooling.
+        for dim, size, target in ((-2, height, out_height), (-1, width, out_width)):
+            bins = []
+            for index in range(target):
+                start = index * size // target
+                end = ((index + 1) * size + target - 1) // target
+                bins.append(features.narrow(dim, start, end - start).mean(dim=dim))
+            features = torch.stack(bins, dim=dim)
+        return features
+
+
+ACTIVATIONS = {"relu": nn.ReLU, "gelu": nn.GELU, "tanh": nn.Tanh}
+
+
+def classifier_widths(kind, hidden, dropout, activation="relu"):
+    if activation not in ACTIVATIONS:
+        raise ConfigError("Choose ReLU, GELU or Tanh for the classifier activation.")
+    if kind not in {"linear", "mlp", "attention_mlp", "mil_mean", "mil_attention"}:
+        raise ConfigError("Unknown classifier.")
+    if kind == "linear":
+        return []
+    try:
+        widths = [int(value.strip()) for value in hidden.split(",")]
+    except ValueError as exc:
+        raise ConfigError("Enter comma-separated hidden layer widths.") from exc
+    if not 1 <= len(widths) <= 6 or any(not 1 <= width <= 4096 for width in widths):
+        raise ConfigError("Choose 1–6 hidden layers with 1–4096 units each.")
+    if not 0 <= dropout < 1:
+        raise ConfigError("Dropout must be between 0 (inclusive) and 1 (exclusive).")
+    return widths
+
+
+class FeatureClassifier(nn.Module):
+    def __init__(self, encoder, features, classes, kind, widths, dropout, activation, bias):
+        super().__init__()
+        self.encoder = encoder
+        self.kind = kind
+        layers = []
+        for width in widths:
+            layers.extend([nn.Linear(features, width), ACTIVATIONS[activation](), nn.Dropout(dropout)])
+            features = width
+        self.mlp = nn.Sequential(*layers)
+        if kind == "mil_attention":
+            self.attention = nn.Sequential(nn.Linear(features, 64), nn.Tanh(), nn.Linear(64, 1))
+        elif kind == "attention_mlp":
+            self.gate = nn.Sequential(nn.Linear(features, features), nn.Sigmoid())
+        self.output = nn.Linear(features, classes, bias=bias)
+
+    def forward(self, images):
+        batch, channels, height, width = images.shape
+        if self.kind.startswith("mil_"):
+            # Pad odd dimensions so every pixel belongs to one of four instances.
+            padded = nn.functional.pad(images, (0, width % 2, 0, height % 2), mode="replicate")
+            h, w = padded.shape[-2] // 2, padded.shape[-1] // 2
+            patches = padded.reshape(batch, channels, 2, h, 2, w).permute(0, 2, 4, 1, 3, 5)
+            images = patches.reshape(batch * 4, channels, h, w)
+            if min(h, w) < 32:
+                images = nn.functional.interpolate(images, size=(max(32,h), max(32,w)),
+                                                   mode="bilinear", align_corners=False)
+        features = self.mlp(self.encoder(images))
+        if self.kind.startswith("mil_"):
+            instances = features.reshape(batch, 4, -1)
+            if self.kind == "mil_attention":
+                weights = self.attention(instances).softmax(dim=1)
+                features = (instances * weights).sum(dim=1)
+            else:
+                features = instances.mean(dim=1)
+        elif self.kind == "attention_mlp":
+            features = features * self.gate(features)
+        return self.output(features)
+
+
+def build_model(name: str, num_classes: int, pretrained: bool = True, training_mode: str = "adapter",
+                adapter_dim: int = 512, force_adapter: bool = False, log=print,
+                classifier="linear", mlp_hidden="256", mlp_dropout=0.2,
+                mlp_activation="relu", classifier_bias=True):
+    widths = classifier_widths(classifier, mlp_hidden, mlp_dropout, mlp_activation)
+    name = name.lower().strip()
+    if name not in REGISTRY:
+        raise ConfigError(f"Unknown model '{name}'. Choose one of: {', '.join(SUPPORTED)}")
+    spec = REGISTRY[name]
+    ctor = getattr(tvm, spec.torchvision_name)
+    weights = get_weights(name, pretrained)
+    try:
+        model = ctor(weights=weights)
+    except Exception as e:
+        if not pretrained:
+            raise
+        log(f"Pretrained weights unavailable ({type(e).__name__}); continuing with random initialization.")
+        model = ctor(weights=None)
+        weights = None
+
+    if name == "vgg16":
+        model.avgpool = MpsAdaptiveAvgPool2d(model.avgpool.output_size)
+
+    if training_mode == "adapter" and (weights is not None or force_adapter):
+        in_features = strip_classifier(model)
+        model = AdaptedClassifier(model, in_features, num_classes, adapter_dim, bias=classifier_bias)
+        mode = "adapter"
+    else:
+        replace_classifier(model, num_classes, bias=classifier_bias)
+        mode = "finetune"
+        if training_mode == "adapter":
+            log("Adapter mode requires pretrained weights; using full fine-tuning for this run.")
+    if classifier != "linear":
+        features = strip_classifier(model)
+        model = FeatureClassifier(model, features, num_classes, classifier, widths, mlp_dropout,
+                                  mlp_activation, classifier_bias)
+    return model, weights, mode

@@ -1,6 +1,6 @@
-"""Backbone-aware image preprocessing for DeepRig."""
-
-from typing import Any, Dict, Optional, Tuple, Union
+from io import BytesIO
+from os import PathLike
+from typing import Any, Optional, Tuple, Union
 
 import numpy as np
 import torch
@@ -8,20 +8,17 @@ from PIL import Image
 from torch import nn
 from torchvision import models, transforms as T
 from torchvision.transforms import functional as F
-from deeprig_model_registry import resolve_model
+
+if __package__:
+    from .deeprig_model_registry import resolve_model
+else:
+    from deeprig_model_registry import resolve_model
 
 
-ImageInput = Union[Image.Image, np.ndarray, torch.Tensor]
+ImageInput = Union[Image.Image, np.ndarray, torch.Tensor, str, PathLike, bytes]
 
 
 class InputPreprocessingAdapter(nn.Module):
-    """Convert raw RGB images into normalized ``[B, 3, H, W]`` tensors.
-
-    Tensor inputs are assumed to be unnormalized image data in ``[0, 1]`` or
-    ``[0, 255]``. Supported tensor layouts are ``[C,H,W]`` and ``[B,C,H,W]``.
-    NumPy inputs use ``[H,W,C]`` (or ``[H,W]`` for grayscale).
-    """
-
     def __init__(
         self,
         backbone_name: str = "resnet50",
@@ -49,19 +46,18 @@ class InputPreprocessingAdapter(nn.Module):
 
     def _build_transforms(self) -> T.Compose:
         if self.is_training:
-            # Keep checkpoint normalization while adding stochastic train crops.
             spatial = [
-                T.RandomResizedCrop(self.input_size,
+                T.RandomResizedCrop(
+                    self.input_size,
                     interpolation=self.interpolation,
-                    antialias=getattr(self.preset, "antialias", True)),
+                    antialias=getattr(self.preset, "antialias", True),
+                ),
                 T.RandomHorizontalFlip(p=0.5),
                 T.ToTensor(),
                 T.Normalize(self.mean, self.std),
             ]
             return T.Compose(spatial)
         if self.input_size == tuple(self.preset.crop_size):
-            # Exact torchvision checkpoint recipe (resize, center crop,
-            # rescale, normalize, including its resize size and antialiasing).
             return self.preset
         else:
             size = self.input_size
@@ -79,6 +75,10 @@ class InputPreprocessingAdapter(nn.Module):
     def _as_pil(image: ImageInput) -> Image.Image:
         if isinstance(image, Image.Image):
             return image.convert("RGB")
+        if isinstance(image, (str, PathLike, bytes)):
+            source = BytesIO(image) if isinstance(image, bytes) else image
+            with Image.open(source) as decoded:
+                return decoded.convert("RGB")
         if isinstance(image, np.ndarray):
             return Image.fromarray(image).convert("RGB")
         if isinstance(image, torch.Tensor):
@@ -96,7 +96,6 @@ class InputPreprocessingAdapter(nn.Module):
         raise TypeError(f"Unsupported image type: {type(image).__name__}")
 
     def forward(self, x: Union[ImageInput, list]) -> torch.Tensor:
-        """Preprocess a single image or a batch/list of images."""
         if isinstance(x, torch.Tensor) and x.ndim == 4:
             images = [x[i] for i in range(x.shape[0])]
         elif isinstance(x, list):
@@ -112,7 +111,6 @@ class InputPreprocessingAdapter(nn.Module):
 
 
 if __name__ == "__main__":
-    # Quick shape check using a synthetic RGB image.
     adapter = InputPreprocessingAdapter("efficientnet_b0", is_training=False)
     output = adapter(Image.new("RGB", (320, 240)))
     print("Preprocessed tensor shape:", tuple(output.shape))
