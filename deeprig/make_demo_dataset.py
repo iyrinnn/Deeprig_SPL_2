@@ -1,7 +1,3 @@
-"""Makes a small synthetic image dataset (circles / squares / triangles) so you can
-test the whole pipeline without downloading anything.
-    python make_demo_dataset.py demo_shapes
-"""
 import random
 import sys
 from pathlib import Path

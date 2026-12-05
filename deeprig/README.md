@@ -23,9 +23,58 @@ Then open `http://127.0.0.1:5001`. Set `MLFLOW_TRACKING_URI` to use a shared MLf
 
 ## Model catalog
 
-The workspace exposes ten torchvision backbones: ResNet-18, ResNet-34, ResNet-50, EfficientNet-B0, EfficientNet-B1, MobileNet-V2, MobileNet-V3 Small, MobileNet-V3 Large, VGG-16, and DenseNet-121. This consolidates the model choices in the newer CIFAR-10 benchmark and the earlier terminal prototype.
+The workspace exposes eleven torchvision backbones: ResNet-18, ResNet-34, ResNet-50, EfficientNet-B0, EfficientNet-B1, MobileNet-V2, MobileNet-V3 Small, MobileNet-V3 Large, VGG-16, DenseNet-121, and ViT-B/16. This consolidates the model choices in the newer CIFAR-10 benchmark and the earlier terminal prototype.
 
-Each run can use a frozen pretrained backbone with DeepRig's 512-dimensional adapter, or fine-tune the full backbone. If pretrained weights cannot be loaded, an adapter run falls back to full fine-tuning and records the choice in its run log.
+Each run can use a frozen pretrained backbone with DeepRig's 512-dimensional adapter, or fine-tune the full backbone. For the existing CNNs, unavailable pretrained weights fall back to random initialization and full fine-tuning, with a log message. ViT fails clearly if requested pretrained weights cannot be loaded.
+
+## ViT-B/16 whole-image classification
+
+Choose **ViT-B/16**, **Linear** classifier, and **224** image size. The model uses
+`torchvision.models.vit_b_16` with pinned `ViT_B_16_Weights.IMAGENET1K_V1`.
+The [official torchvision implementation](https://docs.pytorch.org/vision/stable/_modules/torchvision/models/vision_transformer.html)
+defines the model, named head, weight preset, and required input size.
+This ports the Lab's `heads` classifier handling and weight-derived input policy
+into the dashboard's existing training worker. It retains the dashboard adapter
+(Linear, ReLU, Dropout), rather than importing the Lab's BatchNorm adapter.
+
+- **Adapter** freezes the 768-dimensional encoder and trains the dashboard adapter
+  and classification head. **Fine-tune** trains the encoder and new class head.
+- Evaluation converts images to RGB, resizes the shorter edge to 256 with bilinear
+  interpolation, center-crops to 224, and applies the weight preset's normalization.
+  This matches the Lab evaluation transform. Cropping can remove edge content;
+  this integration does not claim lossless preprocessing.
+- With augmentation enabled, training uses the Lab's random resized crop and
+  horizontal flip. Disable augmentation to use the evaluation transform in training.
+- New checkpoints record the resolved weights and exact evaluation preprocessing.
+  `/predict` reconstructs the architecture without downloading weights and uses the
+  saved policy. Older CNN checkpoints retain their previous loading behavior.
+- Other input sizes and the existing quadrant MIL classifiers are rejected before
+  a ViT job is queued. ViT MIL needs a separate tile pipeline.
+- Explicitly disabling pretrained weights uses random initialization. If adapter
+  mode was selected, the existing dashboard behavior switches to full fine-tuning
+  and records `actual_training_mode`.
+
+## Backend verification
+
+From the **repository root**, install the dashboard requirements and test tools:
+
+```powershell
+python -m pip install -r deeprig/requirements-test.txt
+python -m pytest deeprig/tests/test_vit.py -q
+$env:DEEPRIG_TEST_PRETRAINED = '1'
+$env:TORCH_HOME = 'data/torch'
+$env:DEEPRIG_TEST_ARTIFACTS = 'data/vit-verification'
+python -m pytest deeprig/tests/test_vit_integration.py -q -s
+```
+
+The integration tests download the official pretrained weights on first use
+(about 330 MB), then run one CPU epoch for both adapter and full fine-tuning.
+They submit the HTTP experiment request and execute the real worker job
+synchronously using an isolated temporary SQLite database. Ten synthetic images
+give 6 training, 2 validation, and 2 test samples. Tests verify head updates,
+encoder freezing/updating, strict checkpoint reload, matching logits, and matching
+`/predict` probabilities, plus grayscale and invalid-image handling. These checks
+validate backend behavior; their accuracy is not a model-quality benchmark.
 
 ## Multiple instance learning
 

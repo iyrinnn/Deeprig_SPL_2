@@ -1,6 +1,3 @@
-"""One background thread that runs experiments one at a time (a single-GPU queue).
-For several workers / machines, replace this with Celery + Redis; the pipeline
-function stays exactly the same."""
 import queue
 import threading
 import time
@@ -33,8 +30,11 @@ def control(exp_id, action):
         status = row["status"]
         if row["stage"] == "finalizing":
             raise ValueError("The experiment is saving its final results.")
-        allowed = {"pause": {"queued", "running"}, "resume": {"paused"},
-                   "cancel": {"queued", "running", "paused"}}
+        allowed = {
+            "pause": {"queued", "running"},
+            "resume": {"paused"},
+            "cancel": {"queued", "running", "paused"},
+        }
         if status not in allowed[action]:
             raise ValueError(f"Cannot {action} a {status} experiment.")
         active = _active == exp_id
@@ -65,7 +65,10 @@ def _run(exp_id: str):
         _active = exp_id
         db.update(exp_id, status="running", started_at=time.time(), stage="validate")
     cfg = Config(**row["config"])
-    mlrun = tracking.start_run(row["id"], {**row["config"], "model": row["model"], "dataset": row["dataset_name"]})
+    mlrun = tracking.start_run(
+        row["id"],
+        {**row["config"], "model": row["model"], "dataset": row["dataset_name"]},
+    )
     if mlrun.run_id:
         db.update(exp_id, mlflow_run_id=mlrun.run_id)
     state = {"log": [], "history": []}
@@ -83,9 +86,15 @@ def _run(exp_id: str):
             state["history"].append(d["record"])
             db.update(exp_id, history=state["history"])
             rec = d["record"]
-            mlrun.log_metrics({"train_loss": rec["train_loss"], "train_accuracy": rec["train_acc"],
-                               "validation_loss": rec["val_loss"], "validation_accuracy": rec["val_acc"]},
-                              step=rec["epoch"])
+            mlrun.log_metrics(
+                {
+                    "train_loss": rec["train_loss"],
+                    "train_accuracy": rec["train_acc"],
+                    "validation_loss": rec["val_loss"],
+                    "validation_accuracy": rec["val_acc"],
+                },
+                step=rec["epoch"],
+            )
 
     def should_stop():
         with _condition:
@@ -94,15 +103,28 @@ def _run(exp_id: str):
                 raise Cancelled()
 
     try:
-        result = run_pipeline(row["dataset_dir"], cfg, RUNS_DIR / exp_id, emit, should_stop)
+        result = run_pipeline(
+            row["dataset_dir"], cfg, RUNS_DIR / exp_id, emit, should_stop
+        )
         with _condition:
             should_stop()
             db.update(exp_id, stage="finalizing")
-        mlrun.log_metrics({f"test_{k}": result["test"][k] for k in ("accuracy", "precision", "recall", "f1")})
+        mlrun.log_metrics(
+            {
+                f"test_{k}": result["test"][k]
+                for k in ("accuracy", "precision", "recall", "f1")
+            }
+        )
         mlrun.set_tag("deeprig.status", "completed")
         mlrun.log_artifacts(RUNS_DIR / exp_id)
-        db.update(exp_id, status="completed", stage="done", progress=1.0,
-                  result=result, finished_at=time.time())
+        db.update(
+            exp_id,
+            status="completed",
+            stage="done",
+            progress=1.0,
+            result=result,
+            finished_at=time.time(),
+        )
         mlrun.end("FINISHED")
     except Cancelled:
         db.update(exp_id, status="cancelled", finished_at=time.time())
@@ -112,9 +134,14 @@ def _run(exp_id: str):
         db.update(exp_id, status="failed", error=str(e), finished_at=time.time())
         mlrun.set_tag("deeprig.status", "failed")
         mlrun.end("FAILED")
-    except Exception as e:  # a bug, not a user error: keep the traceback
+    except Exception as e:
         traceback.print_exc()
-        db.update(exp_id, status="failed", error=f"Unexpected error: {e}", finished_at=time.time())
+        db.update(
+            exp_id,
+            status="failed",
+            error=f"Unexpected error: {e}",
+            finished_at=time.time(),
+        )
         mlrun.set_tag("deeprig.status", "failed")
         mlrun.end("FAILED")
 
@@ -142,9 +169,13 @@ def start():
         return
     _started = True
     db.init()
-    # Anything left "running"/"queued" from a previous crash can't resume.
+
     for r in db.list_all(limit=-1):
         if r["status"] in ("running", "queued", "paused", "cancelling"):
-            db.update(r["id"], status="failed", error="Server restarted before this run finished.",
-                      finished_at=time.time())
+            db.update(
+                r["id"],
+                status="failed",
+                error="Server restarted before this run finished.",
+                finished_at=time.time(),
+            )
     threading.Thread(target=_loop, daemon=True).start()

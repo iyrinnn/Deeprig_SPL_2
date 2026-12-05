@@ -1,10 +1,8 @@
-"""Select supported PyTorch devices and report their available telemetry."""
-
 import torch
 
 
 DEVICE_LABELS = {"cuda": "NVIDIA GPU (CUDA)", "mps": "Apple GPU (MPS)", "cpu": "CPU"}
-MIB = 1024 ** 2
+MIB = 1024**2
 
 
 def device_options():
@@ -29,9 +27,13 @@ def resolve_device(requested="auto"):
 def hardware_snapshot():
     options = device_options()
     snapshot = {
-        "devices": [{"key": key, "label": DEVICE_LABELS[key], "available": available}
-                    for key, available in options.items()],
-        "automatic_device": next(key for key, available in options.items() if available),
+        "devices": [
+            {"key": key, "label": DEVICE_LABELS[key], "available": available}
+            for key, available in options.items()
+        ],
+        "automatic_device": next(
+            key for key, available in options.items() if available
+        ),
         "cpu": {},
         "mps": {},
         "nvidia": gpu_snapshot() if options["cuda"] else {"gpus": []},
@@ -67,12 +69,21 @@ def hardware_snapshot():
 def gpu_snapshot():
     try:
         from pynvml import (
-            nvmlInit, nvmlShutdown, nvmlDeviceGetCount, nvmlDeviceGetHandleByIndex,
-            nvmlDeviceGetName, nvmlDeviceGetMemoryInfo, nvmlDeviceGetUtilizationRates,
+            nvmlInit,
+            nvmlShutdown,
+            nvmlDeviceGetCount,
+            nvmlDeviceGetHandleByIndex,
+            nvmlDeviceGetName,
+            nvmlDeviceGetMemoryInfo,
+            nvmlDeviceGetUtilizationRates,
         )
     except Exception as exc:
-        return {"available": False, "provider": "NVML", "gpus": [],
-                "message": f"NVIDIA telemetry unavailable: {exc.__class__.__name__}. CPU and Apple MPS devices do not expose NVML metrics."}
+        return {
+            "available": False,
+            "provider": "NVML",
+            "gpus": [],
+            "message": f"NVIDIA telemetry unavailable: {exc.__class__.__name__}. CPU and Apple MPS devices do not expose NVML metrics.",
+        }
 
     initialized = False
     try:
@@ -86,18 +97,33 @@ def gpu_snapshot():
                 name = name.decode("utf-8", errors="replace")
             mem = nvmlDeviceGetMemoryInfo(handle)
             util = nvmlDeviceGetUtilizationRates(handle)
-            mib = 1024 ** 2
-            devices.append({
-                "index": index, "name": name,
-                "utilization_percent": int(util.gpu), "memory_utilization_percent": int(util.memory),
-                "memory_used_mb": round(mem.used / mib), "memory_free_mb": round(mem.free / mib),
-                "memory_total_mb": round(mem.total / mib),
-            })
-        return {"available": bool(devices), "provider": "NVML", "gpus": devices,
-                "message": "Live NVIDIA GPU telemetry." if devices else "No NVIDIA GPUs detected."}
+            mib = 1024**2
+            devices.append(
+                {
+                    "index": index,
+                    "name": name,
+                    "utilization_percent": int(util.gpu),
+                    "memory_utilization_percent": int(util.memory),
+                    "memory_used_mb": round(mem.used / mib),
+                    "memory_free_mb": round(mem.free / mib),
+                    "memory_total_mb": round(mem.total / mib),
+                }
+            )
+        return {
+            "available": bool(devices),
+            "provider": "NVML",
+            "gpus": devices,
+            "message": "Live NVIDIA GPU telemetry."
+            if devices
+            else "No NVIDIA GPUs detected.",
+        }
     except Exception as exc:
-        return {"available": False, "provider": "NVML", "gpus": [],
-                "message": f"Could not read NVIDIA telemetry: {exc}"}
+        return {
+            "available": False,
+            "provider": "NVML",
+            "gpus": [],
+            "message": f"Could not read NVIDIA telemetry: {exc}",
+        }
     finally:
         if initialized:
             try:
