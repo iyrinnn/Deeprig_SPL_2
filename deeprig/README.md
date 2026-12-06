@@ -92,6 +92,38 @@ images.zip
 
 Each class needs at least five readable images. For large datasets, use the `dataset_path` field to point at a folder already available on the server.
 
+### Import a new image dataset
+
+Use **New run → Server dataset path** with an extracted dataset directory or its
+label CSV. A ZIP upload can contain the same layouts. DeepRig recognizes class
+folders, split folders (including train/test), CSV-labeled photos and official
+CIFAR-10/100 Python batches. It preserves existing partitions and derives missing
+evaluation splits from training examples. CIFAR batches are read without exporting PNGs.
+
+For a new CSV layout, open **CSV settings** and enter the image, label and optional
+split column names. Use **Image directory** when the photos are stored elsewhere.
+Relative paths, filenames and unique image IDs without extensions are supported.
+For an ambiguous match, supply a relative path. Pick the CSV itself when several
+label tables are present. These importers support single-label image classification.
+
+### CSV image manifests
+
+Enter a local CSV file in **New run → Server dataset path**, pass it as the REST
+`dataset_path`, or use `run_cli.py --dataset`. Each row references an existing
+image. Relative paths start at the CSV directory. Absolute paths also work.
+
+```csv
+image_path,label,split
+images/ISIC_001.jpg,nv,train
+images/ISIC_002.jpg,mel,val
+images/ISIC_003.jpg,nv,test
+```
+
+This illustrates the row format. A complete explicit split includes each class
+in train, val and test. Omit the entire split column for seeded stratified
+splitting. Save separate manifests for different partitions or folds to reuse
+the same images. Keep the manifest and referenced files available for reruns.
+
 ## Dashboard workflows
 
 - Start and cancel queued or active runs; follow training progress live.

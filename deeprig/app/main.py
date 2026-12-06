@@ -100,6 +100,10 @@ async def create_experiment(
     mlp_activation: str = Form("relu"),
     classifier_bias: bool = Form(True),
     device: str = Form("auto"),
+    image_column: str = Form(""),
+    label_column: str = Form(""),
+    split_column: str = Form(""),
+    image_root: str = Form(""),
 ):
     if model.lower() not in SUPPORTED:
         raise HTTPException(
@@ -135,10 +139,12 @@ async def create_experiment(
         zpath.unlink()
         dataset_dir, dataset_name = str(dest / "data"), dataset.filename
     elif dataset_path:
-        if not Path(dataset_path).is_dir():
-            raise HTTPException(400, f"Folder not found on the server: {dataset_path}")
-        dataset_dir, dataset_name = dataset_path, Path(dataset_path).name
+        source = Path(dataset_path).expanduser().resolve()
+        if not (source.is_dir() or (source.is_file() and source.suffix.lower() == ".csv")):
+            raise HTTPException(400, f"Expected a dataset folder or image manifest CSV on the server: {dataset_path}")
+        dataset_dir, dataset_name = str(source), source.name
     else:
+<<<<<<< Updated upstream
         raise HTTPException(
             400, "Provide a dataset: upload a .zip or give a folder path."
         )
@@ -173,6 +179,20 @@ async def create_experiment(
         dataset_dir=dataset_dir,
         config=asdict(cfg),
     )
+=======
+        raise HTTPException(400, "Provide a dataset: upload a .zip or give a folder or image manifest CSV path.")
+
+    overrides = dict(image_column=image_column, label_column=label_column,
+                     split_column=split_column, image_root=image_root, epochs=epochs, batch_size=batch_size, lr=lr, optimizer=optimizer,
+                     image_size=image_size, pretrained=pretrained, training_mode=training_mode,
+                     adapter_dim=adapter_dim, augment=augment, val_split=val_split,
+                     test_split=test_split, seed=seed, device=device, classifier=classifier,
+                     classifier_bias=classifier_bias, mlp_activation=mlp_activation,
+                     mlp_hidden=mlp_hidden, mlp_dropout=mlp_dropout)
+    cfg = Config(model=model.lower(), **{k: v for k, v in overrides.items() if v is not None})
+    db.create(id=exp_id, model=cfg.model, dataset_name=dataset_name,
+              dataset_dir=dataset_dir, config=asdict(cfg))
+>>>>>>> Stashed changes
     worker.submit(exp_id)
     return {"id": exp_id}
 

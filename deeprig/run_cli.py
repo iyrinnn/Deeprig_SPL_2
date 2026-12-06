@@ -6,7 +6,7 @@ from pathlib import Path
 from app.pipeline import Config, PipelineError, run_pipeline
 
 p = argparse.ArgumentParser()
-p.add_argument("--dataset", required=True, help="folder with one sub-folder per class")
+p.add_argument("--dataset", required=True, help="image dataset folder or local CSV image manifest")
 p.add_argument("--model", required=True)
 p.add_argument("--out", default="data/runs/cli")
 for f in fields(Config):
