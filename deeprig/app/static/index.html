@@ -2388,21 +2388,36 @@
                 {
                   label: "Train loss",
                   data: hist.map((h) => h.train_loss),
-                  borderColor: "#8394a0",
+                  borderColor: chartPalette[0].stroke,
+                  backgroundColor: chartPalette[0].fill,
+                  borderDash: [],
+                  pointStyle: "circle",
+                  borderWidth: 2,
+                  pointRadius: 4,
                   yAxisID: "loss",
                   tension: 0.25,
                 },
                 {
                   label: "Validation loss",
                   data: hist.map((h) => h.val_loss),
-                  borderColor: "#d58a39",
+                  borderColor: chartPalette[1].stroke,
+                  backgroundColor: chartPalette[1].fill,
+                  borderDash: [6, 3],
+                  pointStyle: "rectRounded",
+                  borderWidth: 2,
+                  pointRadius: 4,
                   yAxisID: "loss",
                   tension: 0.25,
                 },
                 {
                   label: "Validation accuracy",
                   data: hist.map((h) => h.val_acc),
-                  borderColor: "#128477",
+                  borderColor: chartPalette[2].stroke,
+                  backgroundColor: chartPalette[2].fill,
+                  borderDash: [2, 3],
+                  pointStyle: "triangle",
+                  borderWidth: 2,
+                  pointRadius: 4,
                   yAxisID: "acc",
                   tension: 0.25,
                 },
@@ -2415,6 +2430,7 @@
               plugins: { legend: { position: "bottom" } },
               scales: {
                 loss: {
+                  grid: chartGrid,
                   beginAtZero: true,
                   title: { display: true, text: "Loss" },
                 },
@@ -2438,7 +2454,7 @@
         const cm = matrix
           .map(
             (row, i) =>
-              `<tr><th>${esc(classes[i])}</th>${row.map((v, j) => `<td style="text-align:center;background:rgba(18,132,119,${((v / maximum) * 0.5).toFixed(2)})">${v}</td>`).join("")}</tr>`,
+              `<tr><th>${esc(classes[i])}</th>${row.map((v, j) => `<td style="text-align:center;background:rgba(111,189,168,${((v / maximum) * 0.5).toFixed(2)})">${v}</td>`).join("")}</tr>`,
           )
           .join("");
         const rows = (t.per_class || [])
@@ -2653,6 +2669,16 @@
           </tr></thead><tbody>${output.join("")}</tbody></table></div></section>
           <div id="comparison-charts" class="comparison-charts"></div>`;
       }
+      const chartPalette = [
+        { fill: "#c5ddfa", stroke: "#4477b2" },
+        { fill: "#f6ccbf", stroke: "#a85948" },
+        { fill: "#bae5d7", stroke: "#327e6e" },
+        { fill: "#dfd0f5", stroke: "#7a5ba0" },
+        { fill: "#f6e2ab", stroke: "#8c6a2d" },
+        { fill: "#f3cbe0", stroke: "#a25980" },
+      ];
+      const chartGrid = { color: "#e9edf4" };
+
       function renderComparisonCharts(runs, histories) {
         const container = $("#comparison-charts");
         if (!window.Chart) {
@@ -2662,7 +2688,13 @@
         const series = runs.map((run, index) => ({
           run,
           label: `${models.find((model) => model.key === run.model)?.name || run.model} · ${run.id}`,
-          color: `hsl(${Math.round(index * 137.508) % 360}, 65%, 43%)`,
+          ...chartPalette[index % chartPalette.length],
+          pointStyle: ["circle", "rectRounded", "triangle", "rectRot"][
+            Math.floor(index / chartPalette.length)
+          ],
+          borderDash: [[], [6, 3], [2, 3], [8, 3, 2, 3]][
+            Math.floor(index / chartPalette.length)
+          ],
           history: histories.get(run.id) || [],
         }));
         const percentAxis = {
@@ -2684,7 +2716,12 @@
               maintainAspectRatio: false,
               animation: false,
               plugins: { legend: { position: "bottom" } },
-              scales,
+              scales: Object.fromEntries(
+                Object.entries(scales).map(([key, axis]) => [
+                  key,
+                  { grid: chartGrid, ...axis },
+                ]),
+              ),
             },
           });
           comparisonCharts.push(chart);
@@ -2701,15 +2738,21 @@
           "bar",
           {
             labels: metrics.map(([label]) => label),
-            datasets: series.map(({ run, label, color }) => ({
-              label,
-              backgroundColor: color,
-              data: metrics.map(([, key]) =>
-                Number.isFinite(run.metrics[key])
-                  ? run.metrics[key] * 100
-                  : null,
-              ),
-            })),
+            datasets: series.map(
+              ({ run, label, fill, stroke, pointStyle }) => ({
+                label,
+                backgroundColor: fill,
+                borderColor: stroke,
+                borderWidth: 1,
+                borderRadius: 4,
+                pointStyle,
+                data: metrics.map(([, key]) =>
+                  Number.isFinite(run.metrics[key])
+                    ? run.metrics[key] * 100
+                    : null,
+                ),
+              }),
+            ),
           },
           { y: percentAxis },
         );
@@ -2718,17 +2761,33 @@
           ["Validation accuracy", "val_acc", 100, percentAxis],
           ["Validation loss", "val_loss", 1, { beginAtZero: true }],
         ]) {
-          const datasets = series.flatMap(({ label, color, history }) => {
-            const data = history
-              .filter(
-                (entry) =>
-                  Number.isFinite(entry.epoch) && Number.isFinite(entry[key]),
-              )
-              .map((entry) => ({ x: entry.epoch, y: entry[key] * multiplier }));
-            return data.length
-              ? [{ label, borderColor: color, backgroundColor: color, data }]
-              : [];
-          });
+          const datasets = series.flatMap(
+            ({ label, fill, stroke, pointStyle, borderDash, history }) => {
+              const data = history
+                .filter(
+                  (entry) =>
+                    Number.isFinite(entry.epoch) && Number.isFinite(entry[key]),
+                )
+                .map((entry) => ({
+                  x: entry.epoch,
+                  y: entry[key] * multiplier,
+                }));
+              return data.length
+                ? [
+                    {
+                      label,
+                      borderColor: stroke,
+                      backgroundColor: fill,
+                      pointStyle,
+                      borderDash,
+                      borderWidth: 2,
+                      pointRadius: 4,
+                      data,
+                    },
+                  ]
+                : [];
+            },
+          );
           if (datasets.length) {
             draw(
               title,
