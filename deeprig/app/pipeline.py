@@ -63,10 +63,6 @@ class Config:
     label_column: str = ""
     split_column: str = ""
     image_root: str = ""
-
-
-<<<<<<< Updated upstream
-=======
 # --------------------------------------------------------------------------- data
 COLUMN_NAMES = {
     "image": ("image_path", "filename", "file_name", "image_id", "image", "filepath", "path"),
@@ -194,34 +190,16 @@ def load_table_bundle(root, tables, cfg, emit):
                 (val if group in validation else train).append((item, i))
                 counts[label] += 1
     for item, label, group in records["test"]:
-        if group in group_labels:
-            raise PipelineError(f"Group {group} occurs in both training and test data.")
         test.append((item, classes.index(label)))
         counts[label] += 1
     emit("log", message="Matched training and test metadata to images. Validation comes from training groups.")
     return train, val, test, classes, dict(counts)
-
-
->>>>>>> Stashed changes
 def find_dataset_root(path) -> Path:
     p = Path(path)
     if p.is_file() and p.suffix.lower() == ".csv":
         return p
     if not p.is_dir():
         raise PipelineError(f"Dataset folder not found: {p}")
-<<<<<<< Updated upstream
-    for _ in range(3):
-        subdirs = [
-            d for d in p.iterdir() if d.is_dir() and not d.name.startswith(("__", "."))
-        ]
-        files = [f for f in p.iterdir() if f.suffix.lower() in IMG_EXT]
-
-        if (
-            len(subdirs) == 1
-            and not files
-            and any(x.is_dir() for x in subdirs[0].iterdir())
-        ):
-=======
     for _ in range(4):  # unwrap zips that contain one wrapper folder
         subdirs = [d for d in p.iterdir() if d.is_dir() and not d.name.startswith(("__", "."))]
         files = [f for f in p.iterdir() if f.suffix.lower() in IMG_EXT]
@@ -239,37 +217,22 @@ def find_dataset_root(path) -> Path:
             raise PipelineError("Multiple label tables found. Select an explicit split manifest in Dataset path.")
         # Unwrap only if the single folder is a wrapper (it holds class folders, not images).
         if len(subdirs) == 1 and subdirs[0].name.lower() not in SPLIT_FOLDER_NAMES and not files and (any(x.is_dir() for x in subdirs[0].iterdir()) or cifar_format(subdirs[0]) or list(subdirs[0].glob("*.csv"))):
->>>>>>> Stashed changes
             p = subdirs[0]
         else:
             break
     return p
 
 
-<<<<<<< Updated upstream
-def collect_items(root: Path, emit):
-    subdirs = sorted(
-        d for d in root.iterdir() if d.is_dir() and not d.name.startswith(("__", "."))
-    )
-=======
 def collect_items(root: Path, emit, minimum=MIN_PER_CLASS):
     subdirs = sorted(d for d in root.iterdir() if d.is_dir() and not d.name.startswith(("__", ".")))
->>>>>>> Stashed changes
     if {d.name.lower() for d in subdirs} & SPLIT_FOLDER_NAMES:
         raise PipelineError(
             "Use class folders directly, or provide exactly train/, val/ and test/ "
             "with the same class folders in each."
         )
     if not subdirs and any(f.suffix.lower() in IMG_EXT for f in root.iterdir()):
-<<<<<<< Updated upstream
-        raise PipelineError(
-            "The images are not inside class folders. Put each class in its own "
-            "folder, e.g. dataset/cats/*.jpg and dataset/dogs/*.jpg."
-        )
-=======
         raise PipelineError("These images have no class folders. Select their label CSV and set Image directory, or put each class in its own "
                             "folder, e.g. dataset/cats/*.jpg and dataset/dogs/*.jpg.")
->>>>>>> Stashed changes
     items, classes, bad = [], [], 0
     for d in subdirs:
         files = sorted(f for f in d.rglob("*") if f.suffix.lower() in IMG_EXT)
@@ -294,13 +257,7 @@ def collect_items(root: Path, emit, minimum=MIN_PER_CLASS):
     counts = {c: sum(1 for _, y in items if y == i) for i, c in enumerate(classes)}
     small = [c for c, n in counts.items() if n < minimum]
     if small:
-<<<<<<< Updated upstream
-        raise PipelineError(
-            f"Each class needs at least {MIN_PER_CLASS} images. Too few in: {', '.join(small)}"
-        )
-=======
         raise PipelineError(f"Each class needs at least {minimum} images. Too few in: {', '.join(small)}")
->>>>>>> Stashed changes
     if bad and bad / (bad + len(items)) > 0.2:
         raise PipelineError(
             f"{bad} of {bad + len(items)} files are not valid images. Check the dataset."
@@ -356,6 +313,10 @@ def load_manifest(path, cfg, emit):
         img_key = csv_column(fields, cfg.image_column, "image")
         label_key = csv_column(fields, cfg.label_column, "label")
         split_key = csv_column(fields, cfg.split_column, "split")
+        lesion_key = next(
+            (field for field in fields if field.strip().lower() == "lesion_id"),
+            None,
+        )
         if not img_key or not label_key:
             raise PipelineError("Select the image and label columns in CSV settings. "
                                 f"Available columns: {', '.join(fields)}")
@@ -391,50 +352,64 @@ def load_manifest(path, cfg, emit):
             except (OSError, ValueError, SyntaxError) as exc:
                 raise PipelineError(f"CSV line {reader.line_num}: unreadable image {name}.") from exc
             seen.add(image)
-            records.append((image, label, split))
+            group = (row.get(lesion_key) or "").strip() if lesion_key else ""
+            records.append((image, label, split, group or name))
 
-    counts = Counter(label for _, label, _ in records)
+    counts = Counter(label for _, label, _, _ in records)
     classes = sorted(counts)
     if len(classes) < 2:
         raise PipelineError("An image manifest needs at least two classes.")
     indices = {label: i for i, label in enumerate(classes)}
     if explicit:
         partitions = {}
-        for image, label, split in records:
+        for image, label, split, _ in records:
             partitions.setdefault(split, []).append((image, indices[label]))
         train, val, test = complete_splits(partitions, classes, cfg)
         emit("log", message=f"Using splits recorded in {path.name}.")
+    elif lesion_key:
+        group_labels = {}
+        for _, label, _, group in records:
+            if group in group_labels and group_labels[group] != label:
+                raise PipelineError(f"Conflicting class labels for lesion {group}.")
+            group_labels[group] = label
+        rng = random.Random(cfg.seed)
+        train, val = [], []
+        for label in classes:
+            groups = sorted(
+                group for group, group_label in group_labels.items()
+                if group_label == label
+            )
+            if len(groups) < 2:
+                raise PipelineError(
+                    f"Need two lesion groups for {label} to create validation."
+                )
+            validation = set(
+                rng.sample(
+                    groups,
+                    min(
+                        len(groups) - 1,
+                        max(1, round(cfg.val_split * len(groups))),
+                    ),
+                )
+            )
+            for image, item_label, _, group in records:
+                if item_label == label:
+                    target = val if group in validation else train
+                    target.append((image, indices[label]))
+        train, val, test = complete_splits(
+            {"train": train, "val": val}, classes, cfg
+        )
+        emit("log", message=f"Splitting {path.name} by lesion group for validation.")
     else:
         if min(counts.values()) < MIN_PER_CLASS:
             raise PipelineError(f"Automatic splitting needs at least {MIN_PER_CLASS} images per class.")
-        items = [(image, indices[label]) for image, label, _ in records]
+        items = [(image, indices[label]) for image, label, _, _ in records]
         train, val, test = stratified_split(items, len(classes), cfg.val_split, cfg.test_split, cfg.seed)
         emit("log", message=f"Splitting {path.name} with seed {cfg.seed}.")
     return train, val, test, classes, dict(counts)
 
 
 def load_splits(root, cfg, emit):
-<<<<<<< Updated upstream
-    folders = {
-        d.name
-        for d in root.iterdir()
-        if d.is_dir() and not d.name.startswith(("__", "."))
-    }
-    if folders == {"train", "val", "test"}:
-        train, classes, train_counts = collect_items(root / "train", emit)
-        val, val_classes, val_counts = collect_items(root / "val", emit)
-        test, test_classes, test_counts = collect_items(root / "test", emit)
-        if classes != val_classes or classes != test_classes:
-            raise PipelineError(
-                "Train, val and test folders must contain the same classes."
-            )
-        counts = {
-            name: train_counts[name] + val_counts[name] + test_counts[name]
-            for name in classes
-        }
-        emit("log", message="Using the dataset's train / validation / test folders.")
-        return train, val, test, classes, counts
-=======
     kind = cifar_format(root) if root.is_dir() else None
     if kind:
         # torchvision checks the official batch and metadata hashes before decoding.
@@ -483,7 +458,6 @@ def load_splits(root, cfg, emit):
         train, val, test = complete_splits(partitions, classes, cfg)
         emit("log", message="Preserved supplied dataset splits; derived missing splits from training images.")
         return train, val, test, classes, dict(counts)
->>>>>>> Stashed changes
 
     items, classes, counts = collect_items(root, emit)
     train, val, test = stratified_split(

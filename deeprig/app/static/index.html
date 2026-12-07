@@ -1,6 +1,5 @@
 <!doctype html>
 <html lang="en">
-<<<<<<< Updated upstream
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -31,156 +30,6 @@
         --nav: #f1f4f6;
         --sans: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
         --mono: "IBM Plex Mono", ui-monospace, monospace;
-=======
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DeepRig · DL workspace</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<style>
-:root{--bg:#f5f7f8;--surface:#fff;--surface-2:#f8fafb;--ink:#17212b;--muted:#63717f;--line:#dce2e7;--blue:#2f6f9f;--blue-soft:#e9f2f9;--teal:#128477;--teal-soft:#e6f4f0;--orange:#a86112;--orange-soft:#fff3df;--red:#ad3c3c;--red-soft:#fbeaea;--nav:#f1f4f6;--sans:"DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
-*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.45 var(--sans)}button,input,select,textarea{font:inherit}button{cursor:pointer}a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}.shell{min-height:100vh;display:grid;grid-template-columns:230px minmax(0,1fr)}.sidebar{background:var(--nav);border-right:1px solid var(--line);padding:18px 12px;display:flex;flex-direction:column;gap:24px}.brand{padding:4px 10px 12px;display:flex;gap:10px;align-items:center;font-size:18px;font-weight:700;letter-spacing:-.04em}.brandmark{width:28px;height:28px;border-radius:7px;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:700}.brand span small{display:block;color:var(--muted);font-size:10px;letter-spacing:.11em;text-transform:uppercase}.new-btn{width:100%;background:#fff;border:1px solid #bfcbd4;border-radius:5px;padding:9px 12px;text-align:left;font-weight:600;color:var(--ink);box-shadow:0 1px 1px #13202a08}.navgroup{display:grid;gap:3px}.navlabel{padding:4px 10px 7px;color:#768391;text-transform:uppercase;font-size:10px;font-weight:700;letter-spacing:.1em}.navitem{border:0;background:transparent;color:#435260;border-radius:5px;padding:9px 10px;text-align:left;display:flex;gap:11px;align-items:center;font-weight:500}.navitem .ico{width:16px;text-align:center;color:#5f7180;font-size:15px}.navitem:hover{background:#e6ecef}.navitem.active{background:#dceaf4;color:#234f71;font-weight:700}.sidebarfoot{margin-top:auto;border-top:1px solid var(--line);padding:14px 10px 2px;color:var(--muted);font-size:12px}.sidebarfoot b{display:block;color:#415160;font-weight:600;margin-bottom:4px}.main{min-width:0}.topbar{height:52px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 26px;position:sticky;top:0;z-index:5}.crumb{color:var(--muted);display:flex;gap:9px;align-items:center}.crumb b{color:var(--ink);font-weight:600}.topright{display:flex;gap:16px;align-items:center;font-size:12px;color:var(--muted)}.dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:var(--teal);margin-right:6px}.content{padding:28px 30px 50px;max-width:1500px;margin:auto}.pagehead{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;margin-bottom:22px}.eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:700}.pagehead h1{margin:3px 0 5px;font-size:26px;letter-spacing:-.035em}.pagehead p{margin:0;color:var(--muted);max-width:70ch}.btn{border:1px solid #bdc9d2;background:#fff;color:#273844;border-radius:5px;padding:8px 12px;font-weight:600}.btn:hover{background:#f5f8fa}.btn.primary{color:#fff;border-color:var(--blue);background:var(--blue)}.btn.primary:hover{background:#275d87}.btn.sm{padding:4px 8px;font-size:12px}.card{background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 1px 2px #11202a05}.cardhead{padding:15px 17px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px}.cardhead h2{margin:0;font-size:15px}.cardbody{padding:17px}.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:18px}.kpi{padding:16px 17px}.kpi .label{color:var(--muted);font-size:12px;font-weight:500}.kpi strong{display:block;font:500 26px var(--mono);margin-top:6px;letter-spacing:-.04em}.kpi small{color:var(--muted);display:block;margin-top:5px}.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(270px,.8fr);gap:16px;margin-bottom:17px}.grid.single{grid-template-columns:1fr}.tabletools{padding:11px 14px;display:flex;flex-wrap:wrap;gap:9px;align-items:center;border-bottom:1px solid var(--line)}.tabletools input,.tabletools select{height:34px;border:1px solid var(--line);border-radius:4px;padding:0 9px;background:#fff;color:var(--ink)}.tabletools input{min-width:190px;flex:1}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:13px}th{padding:10px 12px;text-align:left;color:#596a78;background:#f6f8f9;border-bottom:1px solid var(--line);font-weight:600}td{padding:10px 12px;border-bottom:1px solid #e8ecef}tbody tr:hover{background:#f8fbfd}tbody tr.selected{background:var(--blue-soft)}.num{text-align:right;font-family:var(--mono);font-size:12px}.runname{color:var(--blue);font-weight:600;cursor:pointer}.runname:hover{text-decoration:underline}.status{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#53626d}.status:before{content:"";width:8px;height:8px;border-radius:50%;background:#8e9aa4}.status.completed:before{background:var(--teal)}.status.running:before{background:#4189bf;box-shadow:0 0 0 3px #4189bf22}.status.queued:before{background:#d48b27}.status.failed:before{background:var(--red)}.status.cancelled:before{background:#8e9aa4}.pill{display:inline-block;padding:3px 7px;border-radius:4px;background:#edf1f3;color:#4f606e;font-size:11px;font-weight:600}.pill.accepted{background:var(--teal-soft);color:#116b5f}.pill.changes_requested{background:var(--orange-soft);color:#88530c}.empty{padding:35px 16px;text-align:center;color:var(--muted)}.empty b{display:block;color:#354651;font-size:14px;margin-bottom:5px}.quickstart{display:grid;gap:10px}.quickcard{border:1px solid var(--line);border-radius:5px;padding:12px;display:flex;gap:11px;align-items:flex-start;background:#fff}.quickicon{width:30px;height:30px;border-radius:5px;display:grid;place-items:center;background:var(--blue-soft);color:var(--blue);font-weight:700}.quickcard b{display:block;font-size:13px;margin:1px 0 2px}.quickcard span{font-size:12px;color:var(--muted)}.detail{margin-top:16px}.detailhead{display:flex;justify-content:space-between;gap:15px;align-items:center}.detailhead h2{margin:0}.metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:16px 0}.metric{padding:13px;border:1px solid var(--line);border-radius:5px}.metric strong{display:block;font:500 20px var(--mono)}.metric span{font-size:11px;color:var(--muted)}.chartbox{height:240px;margin:10px 0 20px}.logs{font:12px/1.5 var(--mono);max-height:140px;overflow:auto;white-space:pre-wrap;background:#f6f8fa;padding:12px;border:1px solid var(--line);border-radius:4px;color:#52616d}.gpu-grid,.model-grid,.dataset-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:13px}.gpu-card,.model-card,.dataset-card{padding:15px}.gpu-name{font-weight:700;font-size:15px}.gpu-meter{height:7px;background:#e8edf0;border-radius:5px;margin:8px 0 13px;overflow:hidden}.gpu-meter i{height:100%;display:block;background:var(--teal);border-radius:5px}.gpu-stat{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin-top:7px}.model-card h3{margin:0 0 4px;font-size:15px}.model-card p{margin:0 0 11px;color:var(--muted);font-size:12px;min-height:34px}.model-card .modelmeta{display:flex;justify-content:space-between;color:#5c6d78;font-size:11px;border-top:1px solid var(--line);padding-top:9px}.notice{background:#f2f7fb;border:1px solid #d6e5ef;color:#4c6170;padding:11px 13px;border-radius:5px;font-size:12px}.notice.warn{background:#fff8eb;border-color:#f1ddba;color:#785622}.notice.error{background:var(--red-soft);border-color:#f0cbcb;color:#8f2d2d}.modalback{position:fixed;inset:0;background:#17212b70;z-index:10;display:none;align-items:flex-start;justify-content:center;padding:38px 14px;overflow:auto}.modalback.open{display:flex}.modal{width:min(690px,100%);background:#fff;border-radius:8px;box-shadow:0 15px 50px #0003}.modalhead{padding:17px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}.modalhead h2{font-size:17px;margin:0}.modalbody{padding:18px 20px}.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}.formfield{margin-bottom:12px}.formfield.wide{grid-column:1/-1}.formfield label{display:block;font-weight:600;font-size:12px;margin:0 0 5px}.formfield .hint{font-size:11px;font-weight:400;color:var(--muted)}.formfield input,.formfield select{width:100%;border:1px solid #cbd4da;border-radius:4px;padding:8px 9px;background:#fff}.formfield input[type=file]{padding:6px}.modalfoot{display:flex;justify-content:flex-end;gap:8px;padding:13px 20px;border-top:1px solid var(--line)}.sr{position:absolute;left:-9999px}.hidden{display:none!important}.sectiontitle{font-size:17px;margin:0 0 13px}.subtle{color:var(--muted);font-size:12px}.actions{display:flex;gap:7px;flex-wrap:wrap}.comparebox{margin:12px 14px;padding:10px 12px;background:#f3f7f9;border:1px solid var(--line);border-radius:5px;display:flex;justify-content:space-between;align-items:center;gap:10px}.footerline{font-size:11px;color:#82909b;margin-top:18px}
-@media(max-width:1000px){.shell{grid-template-columns:190px minmax(0,1fr)}.content{padding:22px 18px}.kpis{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}}
-@media(max-width:680px){.shell{grid-template-columns:1fr}.sidebar{position:static;padding:10px;gap:10px;border-right:0;border-bottom:1px solid var(--line)}.brand{padding:3px 6px}.sidebar .navgroup{display:flex;overflow:auto}.navlabel,.sidebarfoot{display:none}.navitem{flex:0 0 auto;padding:7px 9px}.new-btn{width:auto;position:absolute;right:12px;top:15px}.topbar{height:43px;padding:0 14px}.content{padding:18px 12px}.pagehead{align-items:center}.pagehead h1{font-size:22px}.kpis{gap:8px}.kpi{padding:12px}.kpi strong{font-size:21px}.formgrid{grid-template-columns:1fr}.formfield.wide{grid-column:auto}.metrics{grid-template-columns:repeat(2,1fr)}.topright .version{display:none}}
-.run-config{margin-bottom:16px;border:1px solid var(--line);border-radius:8px}
-.run-config summary{padding:10px 14px;cursor:pointer;font-weight:600}
-.run-config summary::marker{color:var(--blue)}
-.run-config summary small{margin-left:12px;font-weight:400;color:var(--muted)}
-.config-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));align-items:start;gap:0 18px;padding:0 14px 14px}
-.run-config h4{margin:14px 0 5px}.run-config dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:8px 18px;margin:0;padding:10px;background:var(--bg)}.run-config dt{font-size:12px;color:var(--muted)}.run-config dd{margin:2px 0;overflow-wrap:anywhere}
-#run-overlay{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--bg);color:var(--ink);overscroll-behavior:contain}
-body:has(#run-overlay[open]){overflow:hidden}
-.overlay-bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;padding:12px clamp(16px,4vw,56px);background:white;border-bottom:1px solid var(--line)}
-#overlay-detail{max-width:1440px;margin:auto;padding:0 clamp(12px,3vw,44px) 32px}
-</style>
-</head>
-<body>
-<div class="shell">
-  <aside class="sidebar">
-    <div class="brand"><div class="brandmark">D</div><span>DeepRig<small>DL workspace</small></span></div>
-    <button class="new-btn" onclick="openNewRun()">＋ &nbsp;New run</button>
-    <nav class="navgroup" aria-label="Workspace">
-      <div class="navlabel">Workspace</div>
-      <button class="navitem active" data-page="home"><span class="ico">⌂</span>Home</button>
-      <button class="navitem" data-page="experiments"><span class="ico">☷</span>Experiments</button>
-      <button class="navitem hidden" data-page="benchmark"><span class="ico">↔</span>CIFAR-10 benchmark</button>
-      <button class="navitem" data-page="models"><span class="ico">◇</span>Models</button>
-      <button class="navitem" data-page="datasets"><span class="ico">▤</span>Datasets</button>
-      <button class="navitem" data-page="hardware"><span class="ico">▦</span>Hardware telemetry</button>
-    </nav>
-    <div class="sidebarfoot"><b>Research workspace</b>Image classification<br>FastAPI · PyTorch · MLflow</div>
-  </aside>
-  <div class="main">
-    <div class="topbar"><div class="crumb"><span>Workspace</span><span>›</span><b id="crumb">Home</b></div><div class="topright"><span id="gpu-top"><i class="dot" style="background:#929da5"></i>GPU status</span><a href="/docs" target="_blank">API docs ↗</a><span class="version">DeepRig prototype</span></div></div>
-    <main id="page" class="content"></main>
-  </div>
-</div>
-
-<dialog id="run-overlay" aria-labelledby="overlay-title">
-  <header class="overlay-bar"><strong id="overlay-title">Experiment details</strong><button type="button" class="btn" id="close-run" autofocus>Close ✕</button></header>
-  <div id="overlay-detail"></div>
-</dialog>
-<div class="modalback" id="newmodal" role="dialog" aria-modal="true" aria-labelledby="newtitle">
-  <form class="modal" id="newform">
-    <div class="modalhead"><div><div class="eyebrow">Experiment setup</div><h2 id="newtitle">Configure a training run</h2></div><button class="btn sm" type="button" onclick="closeNewRun()" aria-label="Close">✕</button></div>
-    <div class="modalbody">
-      <div class="formgrid">
-        <div class="formfield wide"><label for="dataset">Dataset archive <span class="hint">ZIP · image dataset</span></label><input id="dataset" name="dataset" type="file" accept=".zip"></div>
-        <div class="formfield wide"><label for="dataset_path">Server dataset path <span class="hint">downloaded image folder, CIFAR batches, or label CSV</span></label><input id="dataset_path" name="dataset_path" placeholder="/path/to/images.csv or /path/to/dataset"></div>
-        <details class="formfield wide"><summary>CSV settings</summary><div class="formgrid">
-          <label>Image column<input name="image_column" placeholder="Auto-detect"></label>
-          <label>Label column<input name="label_column" placeholder="Auto-detect"></label>
-          <label>Split column<input name="split_column" placeholder="Auto-detect if present"></label>
-          <label>Image directory<input name="image_root" placeholder="Defaults to the CSV directory"></label>
-        </div></details>
-        <div class="formfield"><label for="model">Backbone</label><select id="model" name="model" required></select></div>
-        <div class="formfield"><label for="training_mode">Training strategy</label><select id="training_mode" name="training_mode"><option value="adapter">Frozen backbone + 512-D adapter</option><option value="finetune">Fine-tune full backbone</option></select></div>
-        <fieldset class="wide" style="grid-column:1/-1;border:1px solid var(--line);border-radius:6px;padding:14px;min-width:0">
-          <legend>Classifier architecture</legend><div class="formgrid">
-          <div class="formfield"><label for="classifier">Classifier type</label>
-          <select id="classifier" name="classifier" onchange="updateHeadFields()">
-            <option value="linear">Linear</option><option value="mlp">MLP</option>
-            <option value="attention_mlp">MLP with feature attention</option>
-            <option value="mil_mean">Multiple instance learning · mean pooling</option>
-            <option value="mil_attention">Multiple instance learning · attention pooling</option>
-          </select></div>
-          <div class="formfield"><label for="classifier_bias">Output bias</label>
-            <select id="classifier_bias" name="classifier_bias"><option value="true">Enabled</option><option value="false">Disabled</option></select></div>
-          <div class="formfield wide hidden" data-head-field>
-            <div id="layer-list"></div>
-            <button id="add-layer" class="btn sm" type="button" onclick="resizeHead(true)">+ Add hidden layer</button>
-          </div>
-          <div class="formfield hidden" data-head-field><label for="mlp_activation">Hidden activation</label>
-            <select id="mlp_activation" name="mlp_activation"><option value="relu">ReLU</option><option value="gelu">GELU</option><option value="tanh">Tanh</option></select></div>
-          <div class="formfield hidden" data-head-field><label for="mlp_dropout">Hidden layer dropout</label>
-            <input id="mlp_dropout" name="mlp_dropout" type="number" min="0" max="0.999" step="any" value="0.2" required></div>
-          <div id="mil-hint" class="subtle wide hidden">Each image supplies four patches and one class label.</div>
-          </div></fieldset>
-        <div class="formfield"><label for="device">Training device <span class="hint">Choose before starting a run</span></label><select id="device" name="device"></select></div>
-        <div class="formfield"><label for="epochs">Epochs</label><input id="epochs" name="epochs" type="number" min="1" max="200" value="5"></div>
-        <div class="formfield"><label for="batch_size">Batch size</label><input id="batch_size" name="batch_size" type="number" min="1" max="512" value="16"></div>
-        <div class="formfield"><label for="lr">Learning rate</label><input id="lr" name="lr" type="number" min="0.000001" step="any" value="0.001"></div>
-        <div class="formfield"><label for="optimizer">Optimizer</label><select id="optimizer" name="optimizer"><option value="adamw">AdamW</option><option value="adam">Adam</option><option value="sgd">SGD</option></select></div>
-        <div class="formfield"><label for="image_size">Input size</label><select id="image_size" name="image_size"><option>224</option><option>160</option><option>128</option><option>96</option><option>64</option><option>32</option></select></div>
-        <div class="formfield"><label for="pretrained">Initialization</label><select id="pretrained" name="pretrained"><option value="true">ImageNet pretrained</option><option value="false">Random weights</option></select></div>
-        <div class="formfield"><label for="val_split">Validation split</label><input id="val_split" name="val_split" type="number" min="0.05" max="0.4" step="0.01" value="0.15"></div>
-        <div class="formfield"><label for="test_split">Test split</label><input id="test_split" name="test_split" type="number" min="0.05" max="0.4" step="0.01" value="0.15"></div>
-        <div class="formfield"><label for="seed">Random seed</label><input id="seed" name="seed" type="number" value="42"></div>
-        <div class="formfield"><label for="augment">Augmentation</label><select id="augment" name="augment"><option value="true">Enabled</option><option value="false">Disabled</option></select></div>
-      </div>
-      <div id="newerr" class="notice error hidden" role="alert"></div>
-      <div class="subtle" style="margin-top:10px">Runs are tracked locally with MLflow when installed. Dataset validation, stratified splits, and test-set metrics are recorded with each run.</div>
-    </div>
-    <div class="modalfoot"><button class="btn" type="button" onclick="closeNewRun()">Cancel</button><button id="submitrun" class="btn primary" type="submit">Start run</button></div>
-  </form>
-</div>
-
-<script>
-const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const pct=v=>v==null?'—':`${(v*100).toFixed(1)}%`, secs=v=>v==null?'—':v<90?`${Math.round(v)}s`:`${(v/60).toFixed(1)} min`;
-const showBenchmark = false;
-let models=[],defaults={},rows=[],hardware={},tracking={},activePage='home',selectedRun=null,chart=null,stream=null,filter={status:'',model:'',search:''};
-let telemetryDevice = '';
-async function api(url,options={}){const r=await fetch(url,options);let d={};try{d=await r.json()}catch{}if(!r.ok)throw new Error(d.detail||`Request failed (${r.status})`);return d}
-async function init(){
-  const [catalog,runRows,system,track]=await Promise.all([api('/api/models'),api('/api/experiments'),api('/api/hardware'),api('/api/tracking')]);
-  models=catalog.models;defaults=catalog.defaults;rows=runRows;hardware=system;tracking=track;
-  telemetryDevice = hardware.automatic_device;
-  $('#device').innerHTML = `<option value="auto">Automatic (${esc(deviceLabel(telemetryDevice))})</option>` +
-    hardware.devices.map(device => `<option value="${esc(device.key)}" ${device.available ? '' : 'disabled'}>${esc(device.label)}${device.available ? '' : ' · unavailable'}</option>`).join('');
-  $('#model').innerHTML=models.map(m=>`<option value="${esc(m.key)}">${esc(m.name)} · ${esc(m.size)}</option>`).join('');
-  $('[data-page="benchmark"]').classList.toggle('hidden', !showBenchmark);
-  $$('.navitem').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.page)));
-  $('#newform').addEventListener('submit',createRun);
-  const runId = new URLSearchParams(location.search).get('run');
-  if (runId) { navigate('experiments'); await openRun(runId); }
-  else navigate(location.hash === '#benchmark' ? 'benchmark' : 'home');
-  setInterval(refresh,2500);
-}
-function runListSignature(list){return JSON.stringify(list.map(r=>[r.id,r.status,r.test?.accuracy,r.device,r.review_decision,r.review_comment]))}
-async function refresh() {
-  try {
-    const before = runListSignature(rows);
-    [rows, hardware, tracking] = await Promise.all([
-      api('/api/experiments'), api('/api/hardware'), api('/api/tracking')
-    ]);
-    updateTop();
-    const changed = before !== runListSignature(rows);
-    if (changed && ['home', 'experiments'].includes(activePage)) renderPage();
-    if (activePage === 'hardware') refreshHardware();
-    if (activePage === 'benchmark') refreshBenchmark();
-    if (selectedRun) {
-      const id = selectedRun.id;
-      const fresh = await api(`/api/experiments/${encodeURIComponent(id)}`);
-      if (selectedRun?.id !== id) return;
-      if (fresh.status !== selectedRun.status || JSON.stringify(fresh.history) !== JSON.stringify(selectedRun.history)) {
-        selectedRun = fresh;
-        renderDetail(fresh);
->>>>>>> Stashed changes
       }
       * {
         box-sizing: border-box;
@@ -1089,14 +938,35 @@ async function refresh() {
               <label for="dataset_path"
                 >Server dataset path
                 <span class="hint"
-                  >use an existing folder on this machine</span
+                  >image folder or CSV of labeled images</span
                 ></label
               ><input
                 id="dataset_path"
                 name="dataset_path"
-                placeholder="e.g. /path/to/dataset"
+                placeholder="e.g. /path/to/labels.csv or dataset"
               />
             </div>
+            <details class="formfield wide">
+              <summary>CSV settings</summary>
+              <div class="formgrid">
+                <div class="formfield">
+                  <label for="image_column">Image column</label>
+                  <input id="image_column" name="image_column" placeholder="Auto-detect" />
+                </div>
+                <div class="formfield">
+                  <label for="label_column">Label column</label>
+                  <input id="label_column" name="label_column" placeholder="Auto-detect" />
+                </div>
+                <div class="formfield">
+                  <label for="split_column">Split column</label>
+                  <input id="split_column" name="split_column" placeholder="Auto-detect if present" />
+                </div>
+                <div class="formfield">
+                  <label for="image_root">Image directory</label>
+                  <input id="image_root" name="image_root" placeholder="Defaults to the CSV directory" />
+                </div>
+              </div>
+            </details>
             <div class="formfield">
               <label for="model">Backbone</label
               ><select id="model" name="model" required></select>
@@ -2019,7 +1889,6 @@ async function refresh() {
         true,
       );
 
-<<<<<<< Updated upstream
       function runConfiguration(run) {
         const result = run.result || {};
         const config = {
@@ -2162,46 +2031,6 @@ async function refresh() {
           );
         const preview = [classifier, runtime[0][1]].filter(Boolean).join(" · ");
         return `<details class="run-config" data-run="${esc(run.id)}" ${collapsedConfigurations.has(run.id) ? "" : "open"}>
-=======
-function runConfiguration(run) {
-  const result = run.result || {};
-  const config = {...run.config, ...result.config};
-  const snapshot = {...config};
-  const deviceLog = (run.log || []).slice().reverse().find(line => line.startsWith('Device: '));
-  const runtime = [
-    ['Device used', result.device || deviceLog?.slice(8).trim()],
-    ['Training mode used', result.actual_training_mode],
-    ['Initial weights', result.weights ?? (result.weights === null ? 'Random initialization' : undefined)],
-    ['Dataset', run.dataset_name], ['Dataset path', run.dataset_dir]
-  ];
-  const groups = [
-    ['Classifier', {classifier:'Classifier type', mlp_hidden:'Hidden layer widths', mlp_activation:'Hidden activation', mlp_dropout:'Hidden layer dropout', classifier_bias:'Output bias'}],
-    ['Model and training', {model:'Backbone', pretrained:'Pretrained weights requested', training_mode:'Requested training mode', adapter_dim:'Adapter dimension', epochs:'Epochs', batch_size:'Batch size', optimizer:'Optimizer', lr:'Learning rate', seed:'Random seed', device:'Requested device', num_workers:'Data loader workers'}],
-    ['Data and preprocessing', {image_size:'Configured image size', augment:'Training augmentation', val_split:'Requested validation fraction', test_split:'Requested test fraction'}]
-  ];
-  function section(title, entries) {
-    const fields = entries.map(([label, value]) => {
-      let display = value ?? 'Not recorded';
-      if (typeof value === 'boolean') display = value ? 'Enabled' : 'Disabled';
-      if (typeof value === 'object' && value !== null) display = JSON.stringify(value);
-      return `<div><dt>${esc(label)}</dt><dd>${esc(display)}</dd></div>`;
-    });
-    return `<section><h4>${esc(title)}</h4><dl>${fields.join('')}</dl></section>`;
-  }
-  const sections = [section('Run context', runtime)];
-  for (const [title, labels] of groups) {
-    const entries = [];
-    for (const [key, label] of Object.entries(labels)) {
-      delete snapshot[key];
-      if (config.classifier === 'linear' && key.startsWith('mlp_')) continue;
-      entries.push([label, config[key]]);
-    }
-    sections.push(section(title, entries));
-  }
-  if (Object.keys(snapshot).length) sections.push(section('Additional settings', Object.entries(snapshot)));
-  const preview = [config.classifier?.replaceAll('_', ' '), runtime[0][1]].filter(Boolean).join(' · ');
-  return `<details class="run-config" data-run="${esc(run.id)}" ${expandedConfigurations.has(run.id) ? 'open' : ''}>
->>>>>>> Stashed changes
     <summary>Run configuration<small>${esc(preview)}</small></summary>
     <div class="config-groups">${sections.join("")}</div>
   </details>`;
