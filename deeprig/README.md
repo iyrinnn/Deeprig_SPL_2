@@ -105,6 +105,11 @@ split column names. Use **Image directory** when the photos are stored elsewhere
 Relative paths, filenames and unique image IDs without extensions are supported.
 For an ambiguous match, supply a relative path. Pick the CSV itself when several
 label tables are present. These importers support single-label image classification.
+The CSV column and image-directory settings are saved with each experiment. For a
+HAM10000-style table, `image_id` is matched to photo filenames and `dx` is used as
+the class label. When no split column is supplied, `lesion_id` keeps related
+images together between training and validation; no patient-level grouping is
+performed, and the generated test split remains image-level.
 
 ### CSV image manifests
 
