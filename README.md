@@ -8,6 +8,29 @@ ViT-B/16 with adapter training and full fine-tuning.
 
 [Read the file-by-file code guide](CODE_GUIDE.md)
 
+## Create an experiment
+
+Open the dashboard and choose **New run**. The connected workflow has five steps:
+**Dataset → Model → Classifier → Training → Results**. Click a node to edit it,
+then choose **Execute workflow** to open live progress and the final results.
+
+The dataset dropdown reuses sources from the latest 500 experiments, including
+CSV column and image-directory settings. **Add a new dataset** accepts a ZIP or
+server folder/CSV path; submitting a run makes that source reusable. Files must
+remain available on the server. These entries are experiment history, not an
+independent dataset registry or a guarantee that a dataset is valid.
+
+ViT-B/16 uses 224-pixel inputs and disables the existing four-patch MIL heads.
+This is a fixed image-classification workflow with selectable nodes, not a
+free-form graph executor. CLAM, CHOWDER, ABMILX and TPFPM are not implemented.
+
+## Compare runs
+
+In **Experiments**, choose a dataset, select at least two completed runs, and
+click **Compare runs**. The full-screen view shows test metrics, configuration
+differences, and validation curves. Select a run ID to open its full results.
+For a controlled comparison, reuse the same test split.
+
 ## Project layout
 
 - `deeprig/app/` — dashboard API, training pipeline, model catalog, database,

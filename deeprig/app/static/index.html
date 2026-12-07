@@ -423,38 +423,6 @@
         font-size: 14px;
         margin-bottom: 5px;
       }
-      .quickstart {
-        display: grid;
-        gap: 10px;
-      }
-      .quickcard {
-        border: 1px solid var(--line);
-        border-radius: 5px;
-        padding: 12px;
-        display: flex;
-        gap: 11px;
-        align-items: flex-start;
-        background: #fff;
-      }
-      .quickicon {
-        width: 30px;
-        height: 30px;
-        border-radius: 5px;
-        display: grid;
-        place-items: center;
-        background: var(--blue-soft);
-        color: var(--blue);
-        font-weight: 700;
-      }
-      .quickcard b {
-        display: block;
-        font-size: 13px;
-        margin: 1px 0 2px;
-      }
-      .quickcard span {
-        font-size: 12px;
-        color: var(--muted);
-      }
       .detail {
         margin-top: 16px;
       }
@@ -808,7 +776,8 @@
         margin: 2px 0;
         overflow-wrap: anywhere;
       }
-      #run-overlay {
+      #run-overlay,
+      #compare-overlay {
         position: fixed;
         inset: 0;
         width: 100%;
@@ -822,7 +791,7 @@
         color: var(--ink);
         overscroll-behavior: contain;
       }
-      body:has(#run-overlay[open]) {
+      body:has(#run-overlay[open], #compare-overlay[open]) {
         overflow: hidden;
       }
       .overlay-bar {
@@ -836,10 +805,110 @@
         background: white;
         border-bottom: 1px solid var(--line);
       }
-      #overlay-detail {
+      #overlay-detail,
+      #compare-detail {
         max-width: 1440px;
         margin: auto;
         padding: 0 clamp(12px, 3vw, 44px) 32px;
+      }
+
+      #compare-detail {
+        padding-top: 24px;
+        display: grid;
+        gap: 20px;
+      }
+      .comparison-charts {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+        gap: 16px;
+      }
+      .comparison-charts .chartbox {
+        height: 270px;
+      }
+
+      .workflow-modal {
+        width: min(1180px, 100%);
+      }
+      .workflow-modal .modalbody {
+        padding: 0 0 20px;
+      }
+      .workflow-canvas {
+        display: flex;
+        gap: 32px;
+        padding: 24px;
+        overflow-x: auto;
+        background-color: #f5f7fa;
+        background-image: radial-gradient(#ccd3df 1px, transparent 1px);
+        background-size: 18px 18px;
+        border-bottom: 1px solid var(--line);
+      }
+      .workflow-node {
+        position: relative;
+        flex: 1 0 auto;
+        text-align: left;
+        padding: 17px;
+        border: 1px solid #ccd3df;
+        border-radius: 12px;
+        background: white;
+        box-shadow: 0 3px 7px #17212b08;
+        cursor: pointer;
+        color: #243144;
+      }
+      .workflow-node:not(:last-child)::after {
+        content: "→";
+        position: absolute;
+        left: calc(100% + 1px);
+        top: 42%;
+        width: 32px;
+        text-align: center;
+        color: #8995a6;
+      }
+      .workflow-node.active {
+        border: 2px solid #e27551;
+        padding: 16px;
+        box-shadow: 0 0 0 4px #e2755115;
+      }
+      .workflow-inspector {
+        max-width: 820px;
+        padding: 24px;
+        margin: auto;
+      }
+      .workflow-panel-heading {
+        margin-bottom: 20px;
+      }
+      .workflow-panel-heading h3 {
+        margin: 5px 0;
+        font-size: 21px;
+      }
+      .workflow-modal #newerr {
+        margin: 12px 24px;
+      }
+      .workflow-summary {
+        margin: 0 0 20px;
+      }
+      .workflow-summary > div {
+        display: grid;
+        grid-template-columns: 135px 1fr;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .workflow-summary dt {
+        color: #65748a;
+      }
+      .workflow-summary dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      #dataset-description {
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 650px) {
+        .workflow-modal .modalfoot {
+          flex-wrap: wrap;
+        }
+        .workflow-canvas {
+          padding: 24px 18px;
+        }
       }
     </style>
   </head>
@@ -902,6 +971,15 @@
       </header>
       <div id="overlay-detail"></div>
     </dialog>
+    <dialog id="compare-overlay" aria-labelledby="compare-title">
+      <header class="overlay-bar">
+        <strong id="compare-title">Run comparison</strong>
+        <form method="dialog">
+          <button type="submit" class="btn" autofocus>Close comparison</button>
+        </form>
+      </header>
+      <div id="compare-detail"></div>
+    </dialog>
     <div
       class="modalback"
       id="newmodal"
@@ -909,11 +987,10 @@
       aria-modal="true"
       aria-labelledby="newtitle"
     >
-      <form class="modal" id="newform">
+      <form class="modal workflow-modal" id="newform">
         <div class="modalhead">
           <div>
-            <div class="eyebrow">Experiment setup</div>
-            <h2 id="newtitle">Configure a training run</h2>
+            <h2 id="newtitle">New experiment</h2>
           </div>
           <button
             class="btn sm"
@@ -951,19 +1028,35 @@
               <div class="formgrid">
                 <div class="formfield">
                   <label for="image_column">Image column</label>
-                  <input id="image_column" name="image_column" placeholder="Auto-detect" />
+                  <input
+                    id="image_column"
+                    name="image_column"
+                    placeholder="Auto-detect"
+                  />
                 </div>
                 <div class="formfield">
                   <label for="label_column">Label column</label>
-                  <input id="label_column" name="label_column" placeholder="Auto-detect" />
+                  <input
+                    id="label_column"
+                    name="label_column"
+                    placeholder="Auto-detect"
+                  />
                 </div>
                 <div class="formfield">
                   <label for="split_column">Split column</label>
-                  <input id="split_column" name="split_column" placeholder="Auto-detect if present" />
+                  <input
+                    id="split_column"
+                    name="split_column"
+                    placeholder="Auto-detect if present"
+                  />
                 </div>
                 <div class="formfield">
                   <label for="image_root">Image directory</label>
-                  <input id="image_root" name="image_root" placeholder="Defaults to the CSV directory" />
+                  <input
+                    id="image_root"
+                    name="image_root"
+                    placeholder="Defaults to the CSV directory"
+                  />
                 </div>
               </div>
             </details>
@@ -1156,17 +1249,12 @@
             </div>
           </div>
           <div id="newerr" class="notice error hidden" role="alert"></div>
-          <div class="subtle" style="margin-top: 10px">
-            Runs are tracked locally with MLflow when installed. Dataset
-            validation, stratified splits, and test-set metrics are recorded
-            with each run.
-          </div>
         </div>
         <div class="modalfoot">
           <button class="btn" type="button" onclick="closeNewRun()">
             Cancel</button
           ><button id="submitrun" class="btn primary" type="submit">
-            Start run
+            Execute workflow
           </button>
         </div>
       </form>
@@ -1204,7 +1292,7 @@
         selectedRun = null,
         chart = null,
         stream = null,
-        filter = { status: "", model: "", search: "" };
+        filter = { status: "", model: "", search: "", dataset: "" };
       let telemetryDevice = "";
       async function api(url, options = {}) {
         const r = await fetch(url, options);
@@ -1246,6 +1334,7 @@
         $$(".navitem").forEach((b) =>
           b.addEventListener("click", () => navigate(b.dataset.page)),
         );
+        buildWorkflow();
         $("#newform").addEventListener("submit", createRun);
         const runId = new URLSearchParams(location.search).get("run");
         if (runId) {
@@ -1578,15 +1667,49 @@
           head(
             "DeepRig workspace",
             "Experiment overview",
-            "Configure image-classification runs, compare their results, and review the full training record.",
+            "",
             '<button class="btn primary" onclick="openNewRun()">＋ New run</button>',
           ) +
           summary() +
-          `<div class="grid"><section class="card"><div class="cardhead"><h2>Recent experiments</h2><button class="btn sm" onclick="navigate('experiments')">View all</button></div>${runTable(recent)}</section><aside class="card"><div class="cardhead"><h2>Get started</h2></div><div class="cardbody quickstart"><div class="quickcard"><div class="quickicon">＋</div><div><b>Run a classifier</b><span>Choose from ${models.length} supported backbones and configure a reproducible training run.</span></div></div><div class="quickcard"><div class="quickicon">↔</div><div><b>Compare experiments</b><span>Select completed runs to compare held-out test metrics.</span></div></div><div class="quickcard"><div class="quickicon">▦</div><div><b>Monitor hardware</b><span>View CPU and GPU metrics for this machine.</span></div></div><div class="notice ${tracking.installed ? "" : "warn"}">${tracking.installed ? `MLflow tracking is available · ${esc(tracking.experiment)} experiment` : "MLflow package not installed in this environment. Install requirements.txt to record runs and artifacts."}</div></div></aside></div><section class="card"><div class="cardhead"><h2>Model catalog</h2><button class="btn sm" onclick="navigate('models')">Browse ${models.length} models</button></div><div class="cardbody"><div class="model-grid">${models.slice(0, 5).map(modelCard).join("")}</div></div></section>`;
+          `<div class="grid single"><section class="card"><div class="cardhead"><h2>Recent experiments</h2><button class="btn sm" onclick="navigate('experiments')">View all</button></div>${runTable(recent)}</section></div><section class="card"><div class="cardhead"><h2>Model catalog</h2><button class="btn sm" onclick="navigate('models')">Browse ${models.length} models</button></div><div class="cardbody"><div class="model-grid">${models.slice(0, 5).map(modelCard).join("")}</div></div></section>`;
       }
+      const comparisonIds = new Set();
+
+      function datasetKey(run) {
+        return JSON.stringify([
+          run.dataset_dir,
+          ...csvFields.map((field) => run.config?.[field] || ""),
+        ]);
+      }
+
       function renderExperiments() {
+        const sources = new Map();
+        for (const run of rows) {
+          if (!run.dataset_dir) continue;
+          const key = datasetKey(run);
+          if (!sources.has(key)) sources.set(key, run);
+        }
+        const labels = [...sources.values()].map((run) => run.dataset_name);
+        const datasetOptions = [...sources]
+          .map(([key, run]) => {
+            const label =
+              labels.filter((name) => name === run.dataset_name).length > 1
+                ? `${run.dataset_name} · ${run.id}`
+                : run.dataset_name;
+            return `<option value="${esc(key)}" ${key === filter.dataset ? "selected" : ""}>${esc(label)}</option>`;
+          })
+          .join("");
+        const previousResult = $("#compare-result");
+        const available = new Set(
+          rows.filter((run) => run.status === "completed").map((run) => run.id),
+        );
+        for (const id of comparisonIds) {
+          if (!available.has(id)) comparisonIds.delete(id);
+        }
+
         const filtered = rows.filter(
           (r) =>
+            (!filter.dataset || datasetKey(r) === filter.dataset) &&
             (!filter.status || r.status === filter.status) &&
             (!filter.model || r.model === filter.model) &&
             (!filter.search ||
@@ -1601,7 +1724,7 @@
             "",
             '<button class="btn primary" onclick="openNewRun()">＋ New run</button>',
           ) +
-          `<section class="card"><div class="tabletools"><input id="search-run" placeholder="Search run ID, model, dataset" value="${esc(filter.search)}"><select id="filter-status"><option value="">All states</option>${["queued", "running", "paused", "cancelling", "completed", "failed", "cancelled"].map((x) => `<option ${filter.status === x ? "selected" : ""}>${x}</option>`).join("")}</select><select id="filter-model"><option value="">All models</option>${models.map((m) => `<option value="${m.key}" ${filter.model === m.key ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select><span class="subtle">${filtered.length} runs</span></div>${runTable(filtered, true)}<div id="comparebox" class="comparebox hidden"><span><b id="comparecount">0</b> completed runs selected</span><button class="btn sm primary" onclick="compareSelected()">Compare runs</button></div></section><div id="compare-result"></div>`;
+          `<section class="card"><div class="tabletools"><input id="search-run" placeholder="Search run ID, model, dataset" value="${esc(filter.search)}"><select id="filter-status"><option value="">All states</option>${["queued", "running", "paused", "cancelling", "completed", "failed", "cancelled"].map((x) => `<option ${filter.status === x ? "selected" : ""}>${x}</option>`).join("")}</select><select id="filter-model"><option value="">All models</option>${models.map((m) => `<option value="${m.key}" ${filter.model === m.key ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select><select id="filter-dataset" aria-label="Dataset"><option value="">All datasets</option>${datasetOptions}</select><span class="subtle">${filtered.length} runs</span></div>${runTable(filtered, true)}<div id="comparebox" class="comparebox"><span id="comparecount" aria-live="polite"></span><button id="compare-submit" class="btn sm primary" onclick="compareSelected()">Compare runs</button></div></section><div id="compare-result"></div>`;
         $("#search-run").addEventListener("input", (e) => {
           const pos = e.target.selectionStart;
           filter.search = e.target.value;
@@ -1617,9 +1740,22 @@
           filter.model = e.target.value;
           renderExperiments();
         });
-        $$(".compare-check").forEach((c) =>
-          c.addEventListener("change", updateCompare),
-        );
+        $("#filter-dataset").addEventListener("change", (event) => {
+          filter.dataset = event.target.value;
+          comparisonIds.clear();
+          $("#compare-result").replaceChildren();
+          renderExperiments();
+        });
+        if (previousResult) $("#compare-result").replaceWith(previousResult);
+        $$(".compare-check").forEach((checkbox) => {
+          checkbox.addEventListener("change", () => {
+            if (checkbox.checked) comparisonIds.add(checkbox.value);
+            else comparisonIds.delete(checkbox.value);
+            $("#compare-result").replaceChildren();
+            updateCompare();
+          });
+        });
+        updateCompare();
       }
       function modelCard(m) {
         return `<article class="card model-card"><div class="eyebrow">${esc(m.family)} · ${esc(m.size)} parameters</div><h3>${esc(m.name)}</h3><p>${esc(m.description)}</p><div class="modelmeta"><span>torchvision · ImageNet weights</span><button class="btn sm" onclick="openNewRun('${esc(m.key)}')">Configure</button></div></article>`;
@@ -1631,8 +1767,7 @@
             "Model catalog",
             "Predefined torchvision image-classification backbones, with consistent DeepRig adapter and fine-tuning strategies.",
             '<button class="btn primary" onclick="openNewRun()">＋ New run</button>',
-          ) +
-          `<div class="notice" style="margin-bottom:16px">The catalog merges the project’s active benchmark choices with the earlier terminal prototype options. Pretrained preprocessing follows ImageNet channel normalization; classifier heads are replaced for each dataset.</div><div class="model-grid">${models.map(modelCard).join("")}</div>`;
+          ) + `<div class="model-grid">${models.map(modelCard).join("")}</div>`;
       }
       async function renderDatasets() {
         let datasets = [];
@@ -1643,7 +1778,7 @@
           head(
             "Data",
             "Datasets",
-            "Datasets registered through experiment runs. Each run records its source name and dataset path for reproducibility.",
+            "",
             '<button class="btn primary" onclick="openNewRun()">＋ Add dataset via run</button>',
           ) +
           `<div class="grid single"><section class="card"><div class="cardhead"><h2>Dataset sources</h2><span class="subtle">${datasets.length} registered</span></div>${datasets.length ? `<div class="dataset-grid cardbody">${datasets.map((d) => `<article class="card dataset-card"><div class="eyebrow">Image classification</div><h3>${esc(d.name)}</h3><div class="gpu-stat"><span>Runs</span><b>${d.runs}</b></div><div class="gpu-stat"><span>Last used</span><span>${d.latest_run ? new Date(d.latest_run * 1000).toLocaleString() : "—"}</span></div><div class="subtle" style="margin-top:9px;overflow-wrap:anywhere">${esc(d.path || "")}</div></article>`).join("")}</div>` : '<div class="empty"><b>No dataset sources yet</b>Upload a ZIP from New run to register the first dataset.</div>'}</section></div>`;
@@ -1729,11 +1864,185 @@
             : `<div class="notice warn">${esc(nvidia.message || "NVIDIA telemetry is unavailable.")}</div>`;
         }
       }
-      function openNewRun(model) {
+      let workflowDatasets = [];
+      const csvFields = [
+        "image_column",
+        "label_column",
+        "split_column",
+        "image_root",
+      ];
+      function buildWorkflow() {
+        const grid = $("#newform .modalbody > .formgrid");
+        const fields = [...grid.children];
+        const names = ["Dataset", "Model", "Classifier", "Training", "Results"];
+        const canvas = document.createElement("nav");
+        canvas.className = "workflow-canvas";
+        canvas.setAttribute("aria-label", "Experiment workflow steps");
+        canvas.innerHTML = names
+          .map(
+            (name, i) =>
+              `<button type="button" class="workflow-node" data-step="${i}" onclick="selectWorkflowStep(${i})"><strong>${name}</strong></button>`,
+          )
+          .join("");
+        grid.before(canvas);
+        grid.className = "workflow-inspector";
+        grid.replaceChildren();
+        names.forEach((name, i) => {
+          const panel = document.createElement("section");
+          panel.id = `workflow-panel-${i}`;
+          panel.className = "workflow-panel";
+          panel.innerHTML = `<div class="workflow-panel-heading"><h3>${name}</h3></div><div class="formgrid"></div>`;
+          grid.append(panel);
+        });
+        fields.forEach((field) => {
+          const step = field.querySelector(
+            "#dataset, #dataset_path, #image_column",
+          )
+            ? 0
+            : field.querySelector("#model, #training_mode")
+              ? 1
+              : field.querySelector("#classifier")
+                ? 2
+                : 3;
+          $(`#workflow-panel-${step} .formgrid`).append(field);
+        });
+        const source = $("#workflow-panel-0 .formgrid");
+        const imports = document.createElement("div");
+        imports.id = "workflow-import";
+        imports.className = "wide formgrid";
+        imports.append(...source.children);
+        source.append(imports);
+        source.insertAdjacentHTML(
+          "afterbegin",
+          `<div class="formfield wide"><label for="dataset-choice">Dataset</label><select id="dataset-choice" onchange="selectWorkflowDataset()"><option value="">Loading datasets…</option></select><p id="dataset-description" class="subtle"></p></div>`,
+        );
+        $("#workflow-panel-4 .formgrid").innerHTML =
+          '<div id="workflow-review" class="wide"></div>';
+        $("#newform .modalfoot").insertAdjacentHTML(
+          "afterbegin",
+          '<button type="button" id="workflow-next" class="btn" onclick="selectWorkflowStep(Math.min(4, workflowStep + 1))">Next step →</button>',
+        );
+        $("#newform").addEventListener("change", updateWorkflow);
+        $("#newform").addEventListener(
+          "invalid",
+          (event) => {
+            const panel = event.target.closest(".workflow-panel");
+            if (panel) selectWorkflowStep(Number(panel.id.split("-").pop()));
+          },
+          true,
+        );
+        selectWorkflowStep(0);
+      }
+      let workflowStep = 0;
+      function selectWorkflowStep(step) {
+        workflowStep = step;
+        $$(".workflow-panel").forEach((panel, i) =>
+          panel.classList.toggle("hidden", i !== step),
+        );
+        $$(".workflow-node").forEach((node, i) => {
+          node.classList.toggle("active", i === step);
+          node.setAttribute("aria-current", i === step ? "step" : "false");
+        });
+        $("#workflow-next").classList.toggle("hidden", step === 4);
+        updateWorkflow();
+      }
+      function selectWorkflowDataset() {
+        $("#newerr").classList.add("hidden");
+        const item = workflowDatasets[Number($("#dataset-choice").value)];
+        const existing = $("#dataset-choice").value !== "new" && !!item;
+        $("#workflow-import").classList.toggle("hidden", existing);
+        $("#dataset").value = "";
+        $("#dataset_path").value = existing ? item.dataset_dir : "";
+        csvFields.forEach(
+          (key) =>
+            ($("#" + key).value = existing ? item.config?.[key] || "" : ""),
+        );
+        $("#dataset-description").textContent = existing
+          ? item.dataset_dir
+          : "";
+        updateWorkflow();
+      }
+      function updateWorkflow() {
+        const random = $("#pretrained").value === "false";
+        $("#training_mode option[value='adapter']").disabled = random;
+        if (random) $("#training_mode").value = "finetune";
+        const vit = $("#model").value === "vit_b_16";
+        [...$("#image_size").options].forEach(
+          (option) => (option.disabled = vit && option.value !== "224"),
+        );
+        if (vit) $("#image_size").value = "224";
+        [...$("#classifier").options].forEach(
+          (option) =>
+            (option.disabled = vit && option.value.startsWith("mil_")),
+        );
+        if (vit && $("#classifier").value.startsWith("mil_"))
+          $("#classifier").value = "linear";
+        updateHeadFields();
+        const selected = workflowDatasets[Number($("#dataset-choice").value)];
+        const dataset =
+          $("#dataset-choice").value === "new"
+            ? $("#dataset").files[0]?.name ||
+              $("#dataset_path").value ||
+              "Choose a dataset"
+            : selected?.dataset_name || "Choose a dataset";
+        const entries = [
+          ["Dataset", dataset],
+          ["Model", $("#model").selectedOptions[0]?.textContent],
+          ["Classifier", $("#classifier").selectedOptions[0]?.textContent],
+          [
+            "Input and weights",
+            `${$("#image_size").value} × ${$("#image_size").value} · ${$("#pretrained").selectedOptions[0]?.textContent}`,
+          ],
+          ["Training", $("#training_mode").selectedOptions[0]?.textContent],
+          [
+            "Execution",
+            `${$("#epochs").value} epochs · batch ${$("#batch_size").value} · ${$("#optimizer").value} · learning rate ${$("#lr").value}`,
+          ],
+          [
+            "Reproducibility",
+            `Seed ${$("#seed").value} · validation ${$("#val_split").value} · test ${$("#test_split").value} (existing dataset splits take precedence)`,
+          ],
+        ];
+        $("#workflow-review").innerHTML =
+          `<dl class="workflow-summary">${entries.map(([key, value]) => `<div><dt>${esc(key)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
+      }
+      async function openNewRun(model) {
+        $("#newerr").classList.add("hidden");
         updateHeadFields();
         $("#newmodal").classList.add("open");
         if (model) $("#model").value = model;
-        setTimeout(() => $("#dataset").focus(), 20);
+        selectWorkflowStep(0);
+        const choice = $("#dataset-choice");
+        choice.disabled = true;
+        $("#submitrun").disabled = true;
+        try {
+          const runs = await api("/api/experiments?limit=500");
+          const seen = new Set();
+          workflowDatasets = runs.filter((run) => {
+            const key = datasetKey(run);
+            if (!run.dataset_dir || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+          choice.innerHTML =
+            workflowDatasets
+              .map(
+                (run, i) =>
+                  `<option value="${i}">${esc(run.dataset_name)} · ${esc(run.id)}</option>`,
+              )
+              .join("") + '<option value="new">＋ Add a new dataset</option>';
+          selectWorkflowDataset();
+        } catch (error) {
+          choice.innerHTML =
+            '<option value="new">＋ Add a new dataset</option>';
+          selectWorkflowDataset();
+          $("#dataset-description").textContent =
+            `Could not load saved datasets: ${error.message}. You can still add a dataset.`;
+        } finally {
+          choice.disabled = false;
+          $("#submitrun").disabled = false;
+          choice.focus();
+        }
       }
       function closeNewRun() {
         $("#newmodal").classList.remove("open");
@@ -1750,6 +2059,13 @@
           submit = $("#submitrun");
         err.classList.add("hidden");
         const fd = new FormData(e.target);
+        if (!fd.get("dataset_path")?.trim() && !fd.get("dataset")?.name) {
+          selectWorkflowStep(0);
+          err.textContent =
+            "Choose a dataset or add a ZIP, folder or CSV path.";
+          err.classList.remove("hidden");
+          return;
+        }
         if (fd.get("classifier") !== "linear")
           fd.set(
             "mlp_hidden",
@@ -1775,7 +2091,7 @@
           err.classList.remove("hidden");
         } finally {
           submit.disabled = false;
-          submit.textContent = "Start run";
+          submit.textContent = "Execute workflow";
         }
       }
       async function loadRows() {
@@ -2175,25 +2491,268 @@
         }
       }
 
+      let comparisonPending = false;
+      const comparisonOverlay = $("#compare-overlay");
+      const comparisonCharts = [];
+
+      comparisonOverlay.addEventListener("close", () => {
+        comparisonCharts.splice(0).forEach((chart) => chart.destroy());
+        $("#compare-detail").replaceChildren();
+      });
+
       function updateCompare() {
-        const n = $$(".compare-check:checked").length;
-        const box = $("#comparebox");
-        if (box) {
-          box.classList.toggle("hidden", n < 2);
-          $("#comparecount").textContent = n;
+        const baseline = rows.find((run) => comparisonIds.has(run.id));
+        for (const checkbox of $$(".compare-check")) {
+          const run = rows.find((run) => run.id === checkbox.value);
+          checkbox.checked = comparisonIds.has(run.id);
+          checkbox.disabled =
+            run.status !== "completed" ||
+            !run.dataset_dir ||
+            (!checkbox.checked &&
+              baseline &&
+              (datasetKey(run) !== datasetKey(baseline) ||
+                comparisonIds.size >= 20));
+        }
+        const count = comparisonIds.size;
+        $("#comparecount").textContent = count
+          ? `${count} selected`
+          : "Select completed runs from one dataset";
+        $("#compare-submit").disabled = comparisonPending || count < 2;
+      }
+
+      async function compareSelected() {
+        const ids = [...comparisonIds];
+        const selected = rows.filter((run) => comparisonIds.has(run.id));
+        if (
+          ids.length < 2 ||
+          selected.length !== ids.length ||
+          selected.some(
+            (run) =>
+              run.status !== "completed" ||
+              !run.dataset_dir ||
+              datasetKey(run) !== datasetKey(selected[0]),
+          )
+        ) {
+          return;
+        }
+        const result = $("#compare-result");
+        comparisonPending = true;
+        updateCompare();
+        try {
+          const params = new URLSearchParams(ids.map((id) => ["ids", id]));
+          const [data, details] = await Promise.all([
+            api("/api/experiments/compare?" + params),
+            Promise.allSettled(
+              ids.map((id) =>
+                api(`/api/experiments/${encodeURIComponent(id)}`),
+              ),
+            ),
+          ]);
+          if (
+            !result.isConnected ||
+            ids.some((id) => !comparisonIds.has(id)) ||
+            ids.length !== comparisonIds.size
+          )
+            return;
+          if (data.runs.length !== ids.length)
+            throw new Error("Some selected runs are unavailable.");
+          result.replaceChildren();
+          const detail = $("#compare-detail");
+          renderComparison(detail, data.runs, selected);
+          comparisonOverlay.showModal();
+          comparisonOverlay.scrollTop = 0;
+          const histories = new Map(
+            details.flatMap((entry, index) =>
+              entry.status === "fulfilled"
+                ? [[ids[index], entry.value.history || []]]
+                : [],
+            ),
+          );
+          renderComparisonCharts(data.runs, histories);
+        } catch (error) {
+          if (result.isConnected)
+            result.innerHTML = `<div class="notice error" role="alert">${esc(error.message)}</div>`;
+        } finally {
+          comparisonPending = false;
+          if ($("#compare-submit")) updateCompare();
         }
       }
-      async function compareSelected() {
-        const ids = $$(".compare-check:checked").map((x) => x.value);
-        const qs = ids.map((id) => "ids=" + encodeURIComponent(id)).join("&");
-        const data = await api("/api/experiments/compare?" + qs);
-        $("#compare-result").innerHTML =
-          `<section class="card" style="margin-top:15px"><div class="cardhead"><h2>Run comparison</h2><button class="btn sm" onclick="$('#compare-result').innerHTML='';">Close</button></div>${data.runs.length ? `<div class="tablewrap"><table><thead><tr><th>Run</th><th>Model</th><th>Dataset</th><th class="num">Accuracy</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">F1</th><th class="num">Duration</th></tr></thead><tbody>${data.runs.map((r) => `<tr><td><a href="${esc(runUrl(r.id))}" data-run-link>${esc(r.id)}</a></td><td>${esc(r.model)}</td><td>${esc(r.dataset_name)}</td><td class="num">${pct(r.metrics.accuracy)}</td><td class="num">${pct(r.metrics.precision)}</td><td class="num">${pct(r.metrics.recall)}</td><td class="num">${pct(r.metrics.f1)}</td><td class="num">${secs(r.total_seconds)}</td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">Select at least two completed runs.</div>'}</section>`;
-        $("#compare-result").scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
+
+      function renderComparison(target, compared, selected) {
+        const savedRuns = new Map(selected.map((run) => [run.id, run]));
+        const fields = {
+          classifier: "Classifier",
+          training_mode: "Training strategy",
+          pretrained: "Pretrained requested",
+          epochs: "Epochs",
+          batch_size: "Batch size",
+          lr: "Learning rate",
+          optimizer: "Optimizer",
+          seed: "Seed",
+          image_size: "Input size",
+          val_split: "Validation fraction",
+          test_split: "Test fraction",
+          augment: "Augmentation",
+          classifier_bias: "Classifier bias",
+          mlp_hidden: "Hidden layers",
+          mlp_activation: "Activation",
+          mlp_dropout: "Dropout",
+          adapter_dim: "Adapter dimension",
+          device: "Requested device",
+          num_workers: "Data loader workers",
+        };
+        const configValue = (run, key) => run.config?.[key] ?? defaults[key];
+        const changed = Object.entries(fields).filter(
+          ([key]) =>
+            new Set(
+              compared.map((run) => JSON.stringify(configValue(run, key))),
+            ).size > 1,
+        );
+        const setting = (value) =>
+          typeof value === "boolean" ? (value ? "Yes" : "No") : (value ?? "—");
+        const metricRow = (label, value) =>
+          `<tr><th scope="row">${esc(label)}</th>${compared.map((run) => `<td>${esc(value(run))}</td>`).join("")}</tr>`;
+        const output = [
+          metricRow(
+            "Model",
+            (run) =>
+              models.find((model) => model.key === run.model)?.name ||
+              run.model,
+          ),
+          metricRow("Test accuracy", (run) => pct(run.metrics.accuracy)),
+          metricRow("Macro F1", (run) => pct(run.metrics.f1)),
+          metricRow("Precision", (run) => pct(run.metrics.precision)),
+          metricRow("Recall", (run) => pct(run.metrics.recall)),
+          metricRow("Duration", (run) => secs(run.total_seconds)),
+          metricRow("Device", (run) =>
+            deviceLabel(savedRuns.get(run.id).device),
+          ),
+          metricRow(
+            "Training used",
+            (run) => savedRuns.get(run.id).actual_training_mode || "—",
+          ),
+        ];
+        if (changed.length) {
+          output.push(
+            `<tr><th scope="rowgroup" colspan="${compared.length + 1}">Configuration differences</th></tr>`,
+          );
+          output.push(
+            ...changed.map(([key, label]) =>
+              metricRow(label, (run) => setting(configValue(run, key))),
+            ),
+          );
+        }
+        const splitDiffers = changed.some(([key]) =>
+          ["seed", "val_split", "test_split"].includes(key),
+        );
+        target.innerHTML = `<section class="card">
+          <div class="cardhead"><h2>${esc(compared[0].dataset_name)}</h2></div>
+          ${splitDiffers ? '<div class="notice warn">Split settings differ. Test sets may differ.</div>' : ""}
+          <div class="tablewrap"><table aria-label="Run comparison"><thead><tr><th scope="col">Run</th>
+          ${compared.map((run) => `<th scope="col"><a href="${esc(runUrl(run.id))}" data-run-link>${esc(run.id)}</a></th>`).join("")}
+          </tr></thead><tbody>${output.join("")}</tbody></table></div></section>
+          <div id="comparison-charts" class="comparison-charts"></div>`;
       }
+      function renderComparisonCharts(runs, histories) {
+        const container = $("#comparison-charts");
+        if (!window.Chart) {
+          container.innerHTML = '<div class="notice">Charts unavailable.</div>';
+          return;
+        }
+        const series = runs.map((run, index) => ({
+          run,
+          label: `${models.find((model) => model.key === run.model)?.name || run.model} · ${run.id}`,
+          color: `hsl(${Math.round(index * 137.508) % 360}, 65%, 43%)`,
+          history: histories.get(run.id) || [],
+        }));
+        const percentAxis = {
+          min: 0,
+          max: 100,
+          ticks: { callback: (value) => value + "%" },
+        };
+
+        function draw(title, type, data, scales) {
+          const card = document.createElement("section");
+          card.className = "card";
+          card.innerHTML = `<div class="cardhead"><h3>${esc(title)}</h3></div><div class="cardbody"><div class="chartbox"><canvas role="img" aria-label="${esc(title)}"></canvas></div></div>`;
+          container.append(card);
+          const chart = new Chart(card.querySelector("canvas"), {
+            type,
+            data,
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              animation: false,
+              plugins: { legend: { position: "bottom" } },
+              scales,
+            },
+          });
+          comparisonCharts.push(chart);
+        }
+
+        const metrics = [
+          ["Accuracy", "accuracy"],
+          ["Macro F1", "f1"],
+          ["Precision", "precision"],
+          ["Recall", "recall"],
+        ];
+        draw(
+          "Test metrics",
+          "bar",
+          {
+            labels: metrics.map(([label]) => label),
+            datasets: series.map(({ run, label, color }) => ({
+              label,
+              backgroundColor: color,
+              data: metrics.map(([, key]) =>
+                Number.isFinite(run.metrics[key])
+                  ? run.metrics[key] * 100
+                  : null,
+              ),
+            })),
+          },
+          { y: percentAxis },
+        );
+
+        for (const [title, key, multiplier, axis] of [
+          ["Validation accuracy", "val_acc", 100, percentAxis],
+          ["Validation loss", "val_loss", 1, { beginAtZero: true }],
+        ]) {
+          const datasets = series.flatMap(({ label, color, history }) => {
+            const data = history
+              .filter(
+                (entry) =>
+                  Number.isFinite(entry.epoch) && Number.isFinite(entry[key]),
+              )
+              .map((entry) => ({ x: entry.epoch, y: entry[key] * multiplier }));
+            return data.length
+              ? [{ label, borderColor: color, backgroundColor: color, data }]
+              : [];
+          });
+          if (datasets.length) {
+            draw(
+              title,
+              "line",
+              { datasets },
+              {
+                x: {
+                  type: "linear",
+                  title: { display: true, text: "Epoch" },
+                  ticks: { precision: 0 },
+                },
+                y: axis,
+              },
+            );
+          }
+        }
+        if (series.some((item) => !item.history.length)) {
+          const note = document.createElement("div");
+          note.className = "notice";
+          note.textContent = "Some runs have no available epoch history.";
+          container.after(note);
+        }
+      }
+
       init().catch((e) => {
         $("#page").innerHTML =
           `<div class="notice error">Could not load the DeepRig workspace: ${esc(e.message)}</div>`;
