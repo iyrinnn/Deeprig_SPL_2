@@ -1,8 +1,10 @@
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
 
 import torch
-import torch.nn as nn
+from torch import nn
 from torchvision import models as tvm
+
+from .mil import AbmilxHead, ChowderHead, ClamHead, GatedAttentionPool
 
 
 @dataclass(frozen=True)
@@ -241,7 +243,17 @@ ACTIVATIONS = {"relu": nn.ReLU, "gelu": nn.GELU, "tanh": nn.Tanh}
 def classifier_widths(kind, hidden, dropout, activation="relu"):
     if activation not in ACTIVATIONS:
         raise ConfigError("Choose ReLU, GELU or Tanh for the classifier activation.")
-    if kind not in {"linear", "mlp", "attention_mlp", "mil_mean", "mil_attention"}:
+    if kind not in {
+        "linear",
+        "mlp",
+        "attention_mlp",
+        "mil_mean",
+        "mil_attention",
+        "mil_abmil",
+        "mil_clam",
+        "mil_chowder",
+        "mil_abmilx",
+    }:
         raise ConfigError("Unknown classifier.")
     if kind == "linear":
         return []
@@ -274,20 +286,32 @@ class FeatureClassifier(nn.Module):
             )
             features = width
         self.mlp = nn.Sequential(*layers)
-        if kind == "mil_attention":
+        self.mil_head = None
+        if kind == "mil_clam":
+            self.mil_head = ClamHead(features, classes, bias=bias)
+        elif kind == "mil_chowder":
+            self.mil_head = ChowderHead(features, classes, dropout, bias=bias)
+        elif kind == "mil_abmilx":
+            self.mil_head = AbmilxHead(features, classes, bias=bias)
+        elif kind == "mil_attention":
             self.attention = nn.Sequential(
                 nn.Linear(features, 64), nn.Tanh(), nn.Linear(64, 1)
             )
+        elif kind == "mil_abmil":
+            self.attention = GatedAttentionPool(features)
         elif kind == "attention_mlp":
             self.gate = nn.Sequential(nn.Linear(features, features), nn.Sigmoid())
-        self.output = nn.Linear(features, classes, bias=bias)
+        if self.mil_head is None:
+            self.output = nn.Linear(features, classes, bias=bias)
 
-    def forward(self, images):
+    def forward(self, images, instance_labels=None):
         batch, channels, height, width = images.shape
         if self.kind.startswith("mil_"):
-            padded = nn.functional.pad(
-                images, (0, width % 2, 0, height % 2), mode="replicate"
-            )
+            padded = images
+            if width % 2 or height % 2:
+                padded = nn.functional.pad(
+                    images, (0, width % 2, 0, height % 2), mode="replicate"
+                )
             h, w = padded.shape[-2] // 2, padded.shape[-1] // 2
             patches = padded.reshape(batch, channels, 2, h, 2, w).permute(
                 0, 2, 4, 1, 3, 5
@@ -303,9 +327,15 @@ class FeatureClassifier(nn.Module):
         features = self.mlp(self.encoder(images))
         if self.kind.startswith("mil_"):
             instances = features.reshape(batch, 4, -1)
+            if isinstance(self.mil_head, ClamHead):
+                return self.mil_head(instances, instance_labels)
+            if self.mil_head is not None:
+                return self.mil_head(instances)
             if self.kind == "mil_attention":
                 weights = self.attention(instances).softmax(dim=1)
                 features = (instances * weights).sum(dim=1)
+            elif self.kind == "mil_abmil":
+                features = self.attention(instances)
             else:
                 features = instances.mean(dim=1)
         elif self.kind == "attention_mlp":

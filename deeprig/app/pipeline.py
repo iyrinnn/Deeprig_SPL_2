@@ -21,7 +21,14 @@ from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms
 from torchvision.datasets import CIFAR10, CIFAR100
 
-from .models import build_model, ConfigError, get_weights, validate_model_options
+from .mil import ClamHead
+from .models import (
+    ConfigError,
+    FeatureClassifier,
+    build_model,
+    get_weights,
+    validate_model_options,
+)
 from .hardware import resolve_device
 
 IMG_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp", ".tif", ".tiff"}
@@ -573,6 +580,11 @@ def run_epoch(
     model, loader, criterion, optimizer, device, train, should_stop, on_batch=None
 ):
     model.train(train)
+    clam = (
+        train
+        and isinstance(model, FeatureClassifier)
+        and isinstance(model.mil_head, ClamHead)
+    )
     total_loss, correct, n = 0.0, 0, 0
     with torch.enable_grad() if train else torch.no_grad():
         for i, (x, y) in enumerate(loader):
@@ -580,8 +592,13 @@ def run_epoch(
             x, y = x.to(device), y.to(device)
             if train:
                 optimizer.zero_grad()
-            out = model(x)
-            loss = criterion(out, y)
+            if clam:
+                out, instance_loss = model(x, instance_labels=y)
+                weight = model.mil_head.bag_loss_weight
+                loss = weight * criterion(out, y) + (1 - weight) * instance_loss
+            else:
+                out = model(x)
+                loss = criterion(out, y)
             if train:
                 loss.backward()
                 optimizer.step()

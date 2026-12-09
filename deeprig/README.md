@@ -80,6 +80,36 @@ validate backend behavior; their accuracy is not a model-quality benchmark.
 
 In **New run → Classifier**, choose **Multiple instance learning · mean pooling** or **Multiple instance learning · attention pooling**. Each image forms a bag of four quadrant patches with one label from its class folder. The backbone and configurable MLP encode each patch. Mean pooling averages the four embeddings. Attention pooling learns a weight for each patch before combining them. Both produce one prediction per image.
 
+Choose **ABMIL · gated attention** for the gated pooling operator from
+[Ilse, Tomczak and Welling, ICML 2018, equation 9](https://proceedings.mlr.press/v80/ilse18a.html).
+It multiplies tanh-transformed and sigmoid-transformed patch features, scores each
+patch, and normalizes the scores across the bag before taking a weighted sum. The
+existing attention option uses ungated pooling and remains available for comparison.
+DeepRig uses a 64-unit attention network, its existing four image quadrants, and
+its multiclass classifier. This is an image-bag baseline. Whole-slide tiling and
+ViT-B/16 MIL are separate integrations.
+
+#### Reference-based MIL heads
+
+All three heads below use DeepRig's shared CNN encoder and four-quadrant image
+bags. The configurable hidden layers still project each patch before pooling.
+The bag label is the image label, and the output is multiclass logits. The
+published whole-slide results used different tiling and training protocols.
+
+| Classifier | Implemented behavior | DeepRig adaptation |
+| --- | --- | --- |
+| [CLAM](https://www.nature.com/articles/s41551-020-00682-w) | Single gated attention branch and a separate binary instance classifier for each class. The known bag class selects the instance classifier. The highest-attention patch gets a positive pseudo-label and the lowest gets a negative pseudo-label. | One patch per tail so pseudo-labels stay distinct in four-patch bags. Bag and instance cross-entropy use weights 0.7 and 0.3 during training. The validation loss and predictions use the bag classifier. Optional out-of-class subtyping supervision is outside this variant. |
+| [CHOWDER](https://arxiv.org/abs/1802.02212) | A shared linear scorer ranks patches. A 200/100-unit sigmoid MLP learns from the selected high and low scores. | One score per tail, one model per run, and a multiclass output. The configurable dropout applies to the patch projection and the bag classifier MLP. The published ensemble and WSI-specific regularization are outside this variant. |
+| [ABMILX](https://arxiv.org/html/2506.02408v2#S3.SS2) | A shared local scoring MLP operates on separate feature subspaces. Global Attention Plus propagates the local scores through learned query/key similarity and mixes them with a trainable scaling factor before pooling each head. | Eight heads. Feature vectors are padded when needed and the padding is discarded after pooling. Uses the paper's equations 3–4 with DeepRig's common patches, without the paper's separate multiscale WSI sampler. |
+
+To compare the heads, use the same dataset, split, backbone, patch preprocessing,
+and seeds. The CLAM training loss includes the auxiliary term; use the validation
+loss to compare the bag prediction objective. The synthetic tests verify head
+behavior and checkpoint serving. A held-out dataset study is needed to compare
+model quality.
+
+
+
 ## Dataset format
 
 Upload a ZIP or point DeepRig at a local folder. With one folder per class, DeepRig creates a stratified train/validation/test split. To use existing splits, supply `train/`, `val/`, and `test/`, each with the same class folders. DeepRig validates the image folders and logs unreadable files.
