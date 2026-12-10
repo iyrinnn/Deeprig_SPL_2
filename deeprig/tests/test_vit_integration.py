@@ -22,8 +22,16 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.mark.parametrize("training_mode", ["adapter", "finetune"])
-def test_training_reload_and_predict(tmp_path, monkeypatch, training_mode):
+@pytest.mark.parametrize(
+    ("training_mode", "classifier"),
+    [
+        ("adapter", "linear"),
+        ("finetune", "linear"),
+        ("adapter", "mil_mean"),
+        ("adapter", "mil_attention"),
+    ],
+)
+def test_training_reload_and_predict(tmp_path, monkeypatch, training_mode, classifier):
     torch.set_num_threads(2)
     rng = np.random.default_rng(123)
     dataset = tmp_path / "images"
@@ -48,11 +56,19 @@ def test_training_reload_and_predict(tmp_path, monkeypatch, training_mode):
     captured = {}
     original_build = models.build_model
 
+    def encoder_and_head(model, mode):
+        encoder = model if classifier == "linear" else model.encoder
+        backbone = encoder.backbone if mode == "adapter" else encoder
+        if classifier != "linear":
+            return backbone, model.output
+        return backbone, encoder.classifier if mode == "adapter" else encoder.heads.head
+
     def capture_model(*args, **kwargs):
         model, weights, mode = original_build(*args, **kwargs)
         captured["model"] = model
-        backbone = model.backbone if mode == "adapter" else model
-        head = model.classifier if mode == "adapter" else model.heads.head
+        backbone, head = encoder_and_head(model, mode)
+        if classifier == "mil_attention":
+            captured["attention_before"] = model.attention[0].weight.detach().clone()
         captured["encoder_before"] = backbone.conv_proj.weight.detach().clone()
         captured["head_before"] = head.weight.detach().clone()
         return model, weights, mode
@@ -63,6 +79,7 @@ def test_training_reload_and_predict(tmp_path, monkeypatch, training_mode):
         "/api/experiments",
         data={
             "model": "vit_b_16",
+            "classifier": classifier,
             "dataset_path": str(dataset),
             "epochs": 1,
             "batch_size": 2,
@@ -88,8 +105,11 @@ def test_training_reload_and_predict(tmp_path, monkeypatch, training_mode):
     assert math.isfinite(result["history"][0]["train_loss"])
 
     trained = captured.pop("model")
-    backbone = trained.backbone if training_mode == "adapter" else trained
-    head = trained.classifier if training_mode == "adapter" else trained.heads.head
+    backbone, head = encoder_and_head(trained, training_mode)
+    if classifier == "mil_attention":
+        assert not torch.equal(
+            trained.attention[0].weight, captured["attention_before"]
+        )
     assert not torch.equal(head.weight, captured["head_before"])
     encoder_changed = not torch.equal(
         backbone.conv_proj.weight, captured["encoder_before"]
@@ -99,6 +119,9 @@ def test_training_reload_and_predict(tmp_path, monkeypatch, training_mode):
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
     assert checkpoint["weights"] == result["weights"]
     assert checkpoint["preprocessing"] == result["preprocessing"]
+    assert checkpoint["config"]["classifier"] == classifier
+    if classifier != "linear":
+        assert checkpoint["preprocessing"]["policy"] == "vit_quadrant_letterbox"
     cfg = pipeline.Config(**checkpoint["config"])
     _, evaluate = pipeline.make_transforms(
         cfg, preprocessing=checkpoint["preprocessing"]
@@ -118,6 +141,7 @@ def test_training_reload_and_predict(tmp_path, monkeypatch, training_mode):
         training_mode=training_mode,
         force_adapter=training_mode == "adapter",
         adapter_dim=cfg.adapter_dim,
+        classifier=cfg.classifier,
     )
     assert weights is None and mode == training_mode
     restored.load_state_dict(checkpoint["state_dict"], strict=True)
@@ -169,6 +193,7 @@ def test_training_reload_and_predict(tmp_path, monkeypatch, training_mode):
 
     report = {
         "training_mode": training_mode,
+        "classifier": classifier,
         "device": "cpu",
         "synthetic_data": True,
         "python": platform.python_version(),
@@ -191,5 +216,8 @@ def test_training_reload_and_predict(tmp_path, monkeypatch, training_mode):
     if os.getenv("DEEPRIG_TEST_ARTIFACTS"):
         output = Path(os.environ["DEEPRIG_TEST_ARTIFACTS"])
         output.mkdir(parents=True, exist_ok=True)
-        (output / f"{training_mode}.json").write_text(json.dumps(report, indent=2))
+        name = (
+            training_mode if classifier == "linear" else f"{training_mode}-{classifier}"
+        )
+        (output / f"{name}.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))

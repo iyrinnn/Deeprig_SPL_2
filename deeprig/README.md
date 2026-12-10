@@ -48,8 +48,8 @@ into the dashboard's existing training worker. It retains the dashboard adapter
 - New checkpoints record the resolved weights and exact evaluation preprocessing.
   `/predict` reconstructs the architecture without downloading weights and uses the
   saved policy. Older CNN checkpoints retain their previous loading behavior.
-- ViT requires 224-pixel encoder inputs. The legacy mean-pooling and ungated
-  attention heads remain CNN-only. Use one of the four named MIL heads for ViT.
+- ViT requires 224-pixel encoder inputs. All six MIL heads use the same ViT
+  tile preprocessing when selected with ViT-B/16.
 - Explicitly disabling pretrained weights uses random initialization. If adapter
   mode was selected, the existing dashboard behavior switches to full fine-tuning
   and records `actual_training_mode`.
@@ -91,8 +91,8 @@ separate dataset format and sampling protocol.
 
 #### ViT-B/16 patch preprocessing
 
-Select **ViT-B/16** and **ABMIL**, **CLAM**, **CHOWDER**, or **ABMILX**. DeepRig
-cuts the original RGB image into four quadrants before resizing. Each patch is
+Select **ViT-B/16** and a MIL head: **Mean pooling**, **Attention pooling**,
+**ABMIL**, **CLAM**, **CHOWDER**, or **ABMILX**. DeepRig cuts the original RGB image into four quadrants before resizing. Each patch is
 resized proportionally, then padded to 224 × 224 using the ImageNet channel
 means as the fill color. This keeps the patch edges in view and avoids stretching.
 The tile then receives the ViT weight preset's normalization. When enabled,

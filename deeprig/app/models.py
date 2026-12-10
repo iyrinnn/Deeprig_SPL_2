@@ -130,7 +130,9 @@ def get_weights(name: str, pretrained: bool = True):
     return getattr(weights_enum, REGISTRY[name].weights_name)
 
 
-VIT_MIL_CLASSIFIERS = frozenset({"mil_abmil", "mil_clam", "mil_chowder", "mil_abmilx"})
+VIT_MIL_CLASSIFIERS = frozenset(
+    {"mil_mean", "mil_attention", "mil_abmil", "mil_clam", "mil_chowder", "mil_abmilx"}
+)
 
 
 def validate_model_options(
@@ -142,9 +144,7 @@ def validate_model_options(
                 "ViT-B/16 requires image_size=224 for this implementation and checkpoint."
             )
         if classifier.startswith("mil_") and classifier not in VIT_MIL_CLASSIFIERS:
-            raise ConfigError(
-                "ViT-B/16 supports ABMIL, CLAM, CHOWDER and ABMILX for MIL."
-            )
+            raise ConfigError("Unsupported MIL classifier for ViT-B/16.")
 
 
 def replace_classifier(model: nn.Module, num_classes: int, bias=True) -> int:

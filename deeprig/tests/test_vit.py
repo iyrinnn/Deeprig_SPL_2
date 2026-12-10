@@ -59,7 +59,11 @@ def test_vit_preprocessing_matches_lab_and_survives_serialization():
 
 @pytest.mark.parametrize(
     "overrides",
-    [{"image_size": 112}, {"classifier": "mil_mean"}, {"classifier": "mil_attention"}],
+    [
+        {"image_size": 112},
+        {"image_size": 112, "classifier": "mil_mean"},
+        {"classifier": "mil_unknown"},
+    ],
 )
 def test_vit_invalid_options_rejected_before_queue_or_dataset(
     tmp_path, monkeypatch, overrides
@@ -70,7 +74,12 @@ def test_vit_invalid_options_rejected_before_queue_or_dataset(
         "/api/experiments", data={"model": "vit_b_16", **overrides}
     )
     assert response.status_code == 400
-    assert "ViT-B/16" in response.json()["detail"]
+    expected = (
+        "Unknown classifier"
+        if overrides.get("classifier") == "mil_unknown"
+        else "ViT-B/16"
+    )
+    assert expected in response.json()["detail"]
     submit.assert_not_called()
     cfg = pipeline.Config(model="vit_b_16", device="cpu", **overrides)
     with pytest.raises(models.ConfigError, match="ViT-B/16"):

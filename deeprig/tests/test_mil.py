@@ -106,7 +106,8 @@ def test_mil_experiment_checkpoint_and_predict(
 
 
 @pytest.mark.parametrize(
-    "classifier", ["mil_abmil", "mil_clam", "mil_chowder", "mil_abmilx"]
+    "classifier",
+    ["mil_mean", "mil_attention", "mil_abmil", "mil_clam", "mil_chowder", "mil_abmilx"],
 )
 def test_vit_mil_reaches_dataset_validation(monkeypatch, classifier):
     queued = []
