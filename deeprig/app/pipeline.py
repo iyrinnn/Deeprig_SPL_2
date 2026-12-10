@@ -19,12 +19,14 @@ from PIL import Image
 from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms
+from torchvision.transforms import functional as TF
 from torchvision.datasets import CIFAR10, CIFAR100
 
 from .mil import ClamHead
 from .models import (
     ConfigError,
     FeatureClassifier,
+    VIT_MIL_CLASSIFIERS,
     build_model,
     get_weights,
     validate_model_options,
@@ -496,6 +498,19 @@ def preprocessing_spec(cfg: Config, weights=None):
     validate_model_options(cfg.model, cfg.image_size, cfg.classifier)
     if cfg.model == "vit_b_16":
         preset = (weights or get_weights(cfg.model)).transforms()
+        if cfg.classifier in VIT_MIL_CLASSIFIERS:
+            return {
+                "version": 1,
+                "policy": "vit_quadrant_letterbox",
+                "color_mode": "RGB",
+                "tile_size": preset.crop_size[0],
+                "grid": [2, 2],
+                "fill": [round(channel * 255) for channel in preset.mean],
+                "mean": list(preset.mean),
+                "std": list(preset.std),
+                "interpolation": preset.interpolation.value,
+                "antialias": preset.antialias,
+            }
         return {
             "version": 1,
             "policy": "resize_center_crop",
@@ -519,6 +534,41 @@ def preprocessing_spec(cfg: Config, weights=None):
     }
 
 
+class ViTQuadrantTransform:
+    def __init__(self, spec, augment=False):
+        self.size = spec["tile_size"]
+        self.norm = transforms.Normalize(spec["mean"], spec["std"])
+        self.interpolation = transforms.InterpolationMode(spec["interpolation"])
+        self.antialias = spec["antialias"]
+        self.fill = tuple(spec["fill"])
+        self.flip = transforms.RandomHorizontalFlip() if augment else None
+
+    def __call__(self, image):
+        image = image.convert("RGB")
+        if self.flip is not None:
+            image = self.flip(image)
+        width, height = image.size
+        if min(width, height) < 2:
+            image = TF.pad(
+                image,
+                [0, 0, max(0, 2 - width), max(0, 2 - height)],
+                padding_mode="edge",
+            )
+            width, height = image.size
+        xs, ys = (0, width // 2, width), (0, height // 2, height)
+        tiles = []
+        for row in range(2):
+            for column in range(2):
+                patch = image.crop((xs[column], ys[row], xs[column + 1], ys[row + 1]))
+                ratio = self.size / max(patch.size)
+                w, h = (max(1, round(length * ratio)) for length in patch.size)
+                tile = TF.resize(patch, [h, w], self.interpolation, antialias=self.antialias)
+                canvas = Image.new("RGB", (self.size, self.size), self.fill)
+                canvas.paste(tile, ((self.size - w) // 2, (self.size - h) // 2))
+                tiles.append(self.norm(TF.to_tensor(canvas)))
+        return torch.stack(tiles)
+
+
 def make_transforms(cfg: Config, weights=None, preprocessing=None):
     validate_model_options(cfg.model, cfg.image_size, cfg.classifier)
     spec = (
@@ -526,6 +576,15 @@ def make_transforms(cfg: Config, weights=None, preprocessing=None):
     )
     if spec.get("version") != 1 or spec.get("color_mode") != "RGB":
         raise ConfigError("Unsupported checkpoint preprocessing version or color mode.")
+    vit_mil = cfg.model == "vit_b_16" and cfg.classifier in VIT_MIL_CLASSIFIERS
+    if spec.get("policy") == "vit_quadrant_letterbox":
+        if not vit_mil or spec.get("tile_size") != 224 or spec.get("grid") != [2, 2]:
+            raise ConfigError("Unexpected tile preprocessing for this classifier or checkpoint.")
+        eval_tf = ViTQuadrantTransform(spec)
+        train_tf = ViTQuadrantTransform(spec, augment=True) if cfg.augment else eval_tf
+        return train_tf, eval_tf
+    if vit_mil:
+        raise ConfigError("ViT MIL requires the saved quadrant tile preprocessing policy.")
     norm = transforms.Normalize(spec["mean"], spec["std"])
     interpolation = transforms.InterpolationMode(spec["interpolation"])
     resize = transforms.Resize(

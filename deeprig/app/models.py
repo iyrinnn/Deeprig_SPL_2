@@ -130,6 +130,9 @@ def get_weights(name: str, pretrained: bool = True):
     return getattr(weights_enum, REGISTRY[name].weights_name)
 
 
+VIT_MIL_CLASSIFIERS = frozenset({"mil_abmil", "mil_clam", "mil_chowder", "mil_abmilx"})
+
+
 def validate_model_options(
     name: str, image_size: int = 224, classifier: str = "linear"
 ):
@@ -138,9 +141,9 @@ def validate_model_options(
             raise ConfigError(
                 "ViT-B/16 requires image_size=224 for this implementation and checkpoint."
             )
-        if classifier.startswith("mil_"):
+        if classifier.startswith("mil_") and classifier not in VIT_MIL_CLASSIFIERS:
             raise ConfigError(
-                "ViT-B/16 does not yet support MIL. Choose a whole-image classifier."
+                "ViT-B/16 supports ABMIL, CLAM, CHOWDER and ABMILX for MIL."
             )
 
 
@@ -270,11 +273,21 @@ def classifier_widths(kind, hidden, dropout, activation="relu"):
 
 class FeatureClassifier(nn.Module):
     def __init__(
-        self, encoder, features, classes, kind, widths, dropout, activation, bias
+        self,
+        encoder,
+        features,
+        classes,
+        kind,
+        widths,
+        dropout,
+        activation,
+        bias,
+        prepared_tiles=False,
     ):
         super().__init__()
         self.encoder = encoder
         self.kind = kind
+        self.prepared_tiles = prepared_tiles
         layers = []
         for width in widths:
             layers.extend(
@@ -305,8 +318,15 @@ class FeatureClassifier(nn.Module):
             self.output = nn.Linear(features, classes, bias=bias)
 
     def forward(self, images, instance_labels=None):
-        batch, channels, height, width = images.shape
-        if self.kind.startswith("mil_"):
+        batch = images.size(0)
+        if self.prepared_tiles:
+            if images.ndim != 5 or images.shape[1:] != (4, 3, 224, 224):
+                raise ConfigError(
+                    "ViT MIL expects four preprocessed RGB tiles of 224 × 224 per image."
+                )
+            images = images.flatten(0, 1)
+        elif self.kind.startswith("mil_"):
+            _, channels, height, width = images.shape
             padded = images
             if width % 2 or height % 2:
                 padded = nn.functional.pad(
@@ -410,5 +430,6 @@ def build_model(
             mlp_dropout,
             mlp_activation,
             classifier_bias,
+            prepared_tiles=name == "vit_b_16" and classifier in VIT_MIL_CLASSIFIERS,
         )
     return model, weights, mode

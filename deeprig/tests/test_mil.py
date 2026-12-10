@@ -108,14 +108,14 @@ def test_mil_experiment_checkpoint_and_predict(
 @pytest.mark.parametrize(
     "classifier", ["mil_abmil", "mil_clam", "mil_chowder", "mil_abmilx"]
 )
-def test_vit_mil_is_rejected_before_queueing(monkeypatch, classifier):
+def test_vit_mil_reaches_dataset_validation(monkeypatch, classifier):
     queued = []
     monkeypatch.setattr(worker, "submit", queued.append)
     response = TestClient(main.app).post(
         "/api/experiments", data={"model": "vit_b_16", "classifier": classifier}
     )
     assert response.status_code == 400
-    assert "ViT-B/16" in response.json()["detail"]
+    assert "Provide a dataset" in response.json()["detail"]
     assert queued == []
 
 

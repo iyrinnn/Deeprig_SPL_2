@@ -20,9 +20,8 @@ server folder/CSV path; submitting a run makes that source reusable. Files must
 remain available on the server. These entries are experiment history, not an
 independent dataset registry or a guarantee that a dataset is valid.
 
-ViT-B/16 uses 224-pixel inputs and disables the existing four-patch MIL heads.
-This is a fixed image-classification workflow with selectable nodes, not a
-free-form graph executor. CLAM, CHOWDER, ABMILX and TPFPM are not implemented.
+ViT-B/16 supports ABMIL, CLAM, CHOWDER and ABMILX with four 224-pixel tiles per image.
+This workflow has a fixed sequence of selectable steps. TPFPM is not implemented.
 
 ## Compare runs
 

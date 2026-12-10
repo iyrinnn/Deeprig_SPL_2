@@ -25,7 +25,7 @@ License and attribution documents are retained.
 | `deeprig/app/db.py` | Creates and upgrades the local SQLite experiments table. `create`, `update`, `get`, and `list_all` persist and retrieve runs. Configuration, history, results, and logs are JSON stored in text columns. List responses summarize larger result records. |
 | `deeprig/app/worker.py` | Owns the single background training thread and in-memory queue. `submit` enqueues IDs; `control` handles pause/resume/cancel; `_run` executes the pipeline and records its events; `start` initializes storage and starts the loop. Restart recovery marks interrupted runs as failed. A paused active run still occupies this worker. |
 | `deeprig/app/pipeline.py` | Defines run settings in `Config`. Finds class folders, checks readable images and minimum class counts, accepts explicit train/val/test directories or creates stratified splits. Builds image transforms, loaders, optimizer, and learning-rate scheduler. Trains epochs, saves the best validation model, computes test accuracy/precision/recall/F1/confusion matrix, and writes artifacts. |
-| `deeprig/app/models.py` | Registers 11 backbones and resolves torchvision weights. Replaces or strips classifier heads, including ViT's named `heads.head`. Builds frozen-encoder adapters or full fine-tuning models and optional feature classifiers. ViT uses pinned ImageNet V1 weights, requires 224-pixel inputs, and rejects the current MIL options. Includes the MPS pooling compatibility implementation. |
+| `deeprig/app/models.py` | Registers 11 backbones and resolves torchvision weights. Replaces or strips classifier heads, including ViT's named `heads.head`. Builds frozen-encoder adapters or full fine-tuning models and optional feature classifiers. ViT uses pinned ImageNet V1 weights, requires 224-pixel inputs, and accepts preprocessed tiles for ABMIL, CLAM, CHOWDER and ABMILX. Includes the MPS pooling compatibility implementation. |
 | `deeprig/app/hardware.py` | Detects CPU, CUDA, and MPS availability. Resolves the requested execution device and gathers CPU/RAM, Apple GPU, and optional NVIDIA/NVML telemetry. |
 | `deeprig/app/tracking.py` | Wraps optional MLflow logging. `MLflowRun` records parameters, metrics, tags, and files; `NullRun` lets training proceed when tracking is unavailable. Tracking failures are currently suppressed, so completed training does not prove MLflow recorded everything. |
 | `deeprig/app/static/index.html` | Contains the dashboard markup, CSS, and JavaScript. Renders models, experiments, datasets, hardware, run configuration, training curves, metrics, and reviews. Submits API requests and image predictions. Formatting separates previously compressed statements and styles. |
@@ -45,7 +45,7 @@ License and attribution documents are retained.
 
 - `ModelSpec` describes a model catalog entry.
 - `AdaptedClassifier` freezes the encoder and trains a projection and classification head.
-- `FeatureClassifier` applies the configured MLP, feature gate, or existing four-quadrant MIL pooling.
+- `FeatureClassifier` applies the configured MLP and feature gate or pools four patch embeddings. CNN MIL splits resized image tensors. ViT MIL consumes tiles cut before resizing.
 - `MpsAdaptiveAvgPool2d` provides compatible pooling behavior for VGG on MPS.
 - `build_model` selects and combines the backbone, training strategy, and classifier.
 
@@ -72,7 +72,7 @@ use the dashboard's experiment database or worker.
 
 | File | What it checks |
 | --- | --- |
-| `deeprig/tests/test_vit.py` | ViT registration and pinned weights, named classifier handling, exact preprocessing agreement with the Lab, invalid size/MIL rejection, explicit weight-load errors, and old CNN preprocessing/checkpoint compatibility. |
+| `deeprig/tests/test_vit.py` | ViT registration and pinned weights, named classifier handling, exact preprocessing agreement with the Lab, ViT tile and checkpoint preprocessing, invalid size/legacy MIL rejection, explicit weight-load errors, and old CNN preprocessing/checkpoint compatibility. |
 | `deeprig/tests/test_vit_integration.py` | Opt-in real pretrained ViT training in adapter and fine-tuning modes. Checks changed head weights, frozen/updated encoder weights, strict checkpoint reload, matching predictions, grayscale input, and invalid uploads. Uses temporary synthetic data and storage. |
 
 ## Configuration and supporting files

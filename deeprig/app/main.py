@@ -25,6 +25,7 @@ from .models import (
     get_weights,
     classifier_widths,
     ConfigError,
+    VIT_MIL_CLASSIFIERS,
     validate_model_options,
 )
 from .pipeline import Config, make_transforms
@@ -59,7 +60,12 @@ def _safe_extract(zf: zipfile.ZipFile, dest: Path):
 
 @app.get("/api/models")
 def models():
-    return {"models": catalog(), "defaults": asdict(Config()), "count": len(SUPPORTED)}
+    return {
+        "models": catalog(),
+        "defaults": asdict(Config()),
+        "count": len(SUPPORTED),
+        "vit_mil_classifiers": sorted(VIT_MIL_CLASSIFIERS),
+    }
 
 
 @app.get("/api/hardware/gpus")

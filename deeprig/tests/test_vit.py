@@ -142,3 +142,40 @@ def test_legacy_cnn_checkpoint_predict(tmp_path, monkeypatch):
         assert item["confidence"] == pytest.approx(
             expected[classes.index(item["class"])].item(), abs=1e-6
         )
+
+
+def test_vit_mil_tiles_keep_quadrants_and_roundtrip_checkpoint_policy():
+    cfg = pipeline.Config(model="vit_b_16", classifier="mil_abmil", augment=False)
+    image = Image.new("RGB", (121, 61))
+    colors = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255)]
+    for bounds, color in zip(
+        [(0, 0, 60, 30), (60, 0, 121, 30), (0, 30, 60, 61), (60, 30, 121, 61)],
+        colors,
+        strict=True,
+    ):
+        image.paste(color, bounds)
+    spec = pipeline.preprocessing_spec(cfg)
+    train, evaluate = pipeline.make_transforms(
+        cfg, preprocessing=json.loads(json.dumps(spec))
+    )
+    tiles = evaluate(image)
+    assert tiles.shape == (4, 3, 224, 224)
+    torch.testing.assert_close(train(image), tiles)
+    mean = torch.tensor(spec["mean"])
+    std = torch.tensor(spec["std"])
+    torch.testing.assert_close(
+        tiles[:, :, 112, 112],
+        (torch.tensor(colors) / 255 - mean) / std,
+    )
+    torch.testing.assert_close(
+        tiles[:, :, 0, 112],
+        ((torch.tensor(spec["fill"]) / 255 - mean) / std).expand(4, 3),
+    )
+    assert evaluate(Image.new("L", (1, 3))).shape == (4, 3, 224, 224)
+    with pytest.raises(models.ConfigError, match="quadrant tile preprocessing"):
+        pipeline.make_transforms(
+            cfg,
+            preprocessing=pipeline.preprocessing_spec(
+                replace(cfg, classifier="linear")
+            ),
+        )

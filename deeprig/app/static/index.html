@@ -1293,6 +1293,7 @@
               ? `${Math.round(v)}s`
               : `${(v / 60).toFixed(1)} min`;
       const showBenchmark = false;
+      let vitMilClassifiers = new Set();
       let models = [],
         defaults = {},
         rows = [],
@@ -1321,6 +1322,7 @@
           api("/api/tracking"),
         ]);
         models = catalog.models;
+        vitMilClassifiers = new Set(catalog.vit_mil_classifiers || []);
         defaults = catalog.defaults;
         rows = runRows;
         hardware = system;
@@ -1983,9 +1985,12 @@
         if (vit) $("#image_size").value = "224";
         [...$("#classifier").options].forEach(
           (option) =>
-            (option.disabled = vit && option.value.startsWith("mil_")),
+            (option.disabled =
+              vit &&
+              option.value.startsWith("mil_") &&
+              !vitMilClassifiers.has(option.value)),
         );
-        if (vit && $("#classifier").value.startsWith("mil_"))
+        if ($("#classifier").selectedOptions[0]?.disabled)
           $("#classifier").value = "linear";
         updateHeadFields();
         const selected = workflowDatasets[Number($("#dataset-choice").value)];

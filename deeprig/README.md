@@ -48,8 +48,8 @@ into the dashboard's existing training worker. It retains the dashboard adapter
 - New checkpoints record the resolved weights and exact evaluation preprocessing.
   `/predict` reconstructs the architecture without downloading weights and uses the
   saved policy. Older CNN checkpoints retain their previous loading behavior.
-- Other input sizes and the existing quadrant MIL classifiers are rejected before
-  a ViT job is queued. ViT MIL needs a separate tile pipeline.
+- ViT requires 224-pixel encoder inputs. The legacy mean-pooling and ungated
+  attention heads remain CNN-only. Use one of the four named MIL heads for ViT.
 - Explicitly disabling pretrained weights uses random initialization. If adapter
   mode was selected, the existing dashboard behavior switches to full fine-tuning
   and records `actual_training_mode`.
@@ -86,12 +86,28 @@ It multiplies tanh-transformed and sigmoid-transformed patch features, scores ea
 patch, and normalizes the scores across the bag before taking a weighted sum. The
 existing attention option uses ungated pooling and remains available for comparison.
 DeepRig uses a 64-unit attention network, its existing four image quadrants, and
-its multiclass classifier. This is an image-bag baseline. Whole-slide tiling and
-ViT-B/16 MIL are separate integrations.
+its multiclass classifier. These heads use image bags. Whole-slide tiling uses a
+separate dataset format and sampling protocol.
+
+#### ViT-B/16 patch preprocessing
+
+Select **ViT-B/16** and **ABMIL**, **CLAM**, **CHOWDER**, or **ABMILX**. DeepRig
+cuts the original RGB image into four quadrants before resizing. Each patch is
+resized proportionally, then padded to 224 × 224 using the ImageNet channel
+means as the fill color. This keeps the patch edges in view and avoids stretching.
+The tile then receives the ViT weight preset's normalization. When enabled,
+training augmentation flips the whole image horizontally before it is cut.
+Validation, test and uploaded predictions use the deterministic tile transform.
+
+The batch shape is `[batch, 4, 3, 224, 224]`. The model encodes each tile with
+the same ViT, then groups the four feature vectors for the classifier. The tile
+policy is stored in the checkpoint. The whole-image ViT path still uses the
+weight preset's original resize and center crop. Each MIL image costs four
+encoder passes, so start with a smaller batch than for whole-image runs.
 
 #### Reference-based MIL heads
 
-All three heads below use DeepRig's shared CNN encoder and four-quadrant image
+All three heads below use DeepRig's shared encoder and four-quadrant image
 bags. The configurable hidden layers still project each patch before pooling.
 The bag label is the image label, and the output is multiclass logits. The
 published whole-slide results used different tiling and training protocols.
