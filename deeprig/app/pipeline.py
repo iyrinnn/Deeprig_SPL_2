@@ -17,6 +17,7 @@ import torch
 import torch.nn as nn
 from PIL import Image
 from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
+from sklearn.model_selection import StratifiedKFold
 from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms
 from torchvision.transforms import functional as TF
@@ -56,6 +57,7 @@ class Config:
     image_size: int = 224
     val_split: float = 0.15
     test_split: float = 0.15
+    k_folds: int = 0
     pretrained: bool = True
     training_mode: str = "adapter"
     adapter_dim: int = 512
@@ -731,6 +733,8 @@ def run_pipeline(
             raise PipelineError("training_mode must be 'adapter' or 'finetune'.")
         if cfg.val_split + cfg.test_split >= 0.8:
             raise PipelineError("val_split + test_split must be below 0.8.")
+        if cfg.k_folds not in range(0, 11):
+            raise PipelineError("k_folds must be 0 (off) or between 2 and 10.")
         root = find_dataset_root(dataset_dir)
         should_stop()
 
@@ -756,91 +760,91 @@ def run_pipeline(
             num_workers=cfg.num_workers,
             pin_memory=device.type == "cuda",
         )
-        train_dl = DataLoader(
-            ImageListDataset(train_items, train_tf),
-            shuffle=True,
-            drop_last=len(train_items) > cfg.batch_size,
-            **kw,
-        )
-        val_dl = DataLoader(ImageListDataset(val_items, eval_tf), **kw)
         test_dl = DataLoader(ImageListDataset(test_items, eval_tf), **kw)
-
-        emit("stage", name="build", message=f"Building {cfg.model}")
-        model, used_weights, actual_training_mode = build_model(
-            cfg.model,
-            len(classes),
-            cfg.pretrained,
-            cfg.training_mode,
-            cfg.adapter_dim,
-            classifier=cfg.classifier,
-            mlp_activation=cfg.mlp_activation,
-            classifier_bias=cfg.classifier_bias,
-            mlp_hidden=cfg.mlp_hidden,
-            mlp_dropout=cfg.mlp_dropout,
-            log=lambda m: emit("log", message=m),
-        )
-        model.to(device)
         criterion = nn.CrossEntropyLoss()
-        trainable = [
-            parameter for parameter in model.parameters() if parameter.requires_grad
-        ]
-        optimizer = make_optimizer(cfg, trainable)
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-            optimizer, T_max=cfg.epochs
-        )
         emit("log", message=f"Device: {device}")
-        emit(
-            "log",
-            message=f"Trainable parameters: {sum(p.numel() for p in trainable):,}",
-        )
-
-        emit("stage", name="train", message="Training")
-        best_acc, best_state, history = -1.0, None, []
+        if cfg.k_folds:
+            cv_items = train_items + val_items
+            labels = [label for _, label in cv_items]
+            if min(Counter(labels).values()) < cfg.k_folds:
+                raise PipelineError("Each class needs at least k_folds examples for K fold validation.")
+            splitter = StratifiedKFold(n_splits=cfg.k_folds, shuffle=True, random_state=cfg.seed)
+            folds = list(splitter.split(range(len(cv_items)), labels))
+            emit("log", message=f"Running {cfg.k_folds}-fold stratified validation; test set remains held out.")
+        else:
+            cv_items = train_items + val_items
+            folds = [(list(range(len(train_items))), list(range(len(train_items), len(cv_items))))]
+        fold_scores, history, best_acc, best_state = [], [], -1.0, None
         last_push = [0.0]
-        for epoch in range(1, cfg.epochs + 1):
-            e0 = time.time()
+        for fold_number, (train_indices, val_indices) in enumerate(folds, 1):
+            fold_train = [cv_items[i] for i in train_indices]
+            fold_val = [cv_items[i] for i in val_indices]
+            train_dl = DataLoader(ImageListDataset(fold_train, train_tf), shuffle=True,
+                                  drop_last=len(fold_train) > cfg.batch_size, **kw)
+            val_dl = DataLoader(ImageListDataset(fold_val, eval_tf), **kw)
+            emit("stage", name="build", message=f"Building {cfg.model} (fold {fold_number}/{len(folds)})")
+            model, used_weights, actual_training_mode = build_model(
+                cfg.model, len(classes), cfg.pretrained, cfg.training_mode, cfg.adapter_dim,
+                classifier=cfg.classifier, mlp_activation=cfg.mlp_activation,
+                classifier_bias=cfg.classifier_bias, mlp_hidden=cfg.mlp_hidden,
+                mlp_dropout=cfg.mlp_dropout, log=lambda m: emit("log", message=m),
+            )
+            model.to(device)
+            trainable = [parameter for parameter in model.parameters() if parameter.requires_grad]
+            optimizer = make_optimizer(cfg, trainable)
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=cfg.epochs)
+            emit("log", message=f"Trainable parameters: {sum(p.numel() for p in trainable):,}")
+            emit("stage", name="train", message=f"Training fold {fold_number}/{len(folds)}")
+            fold_best_acc, fold_best_state = -1.0, None
+            for epoch in range(1, cfg.epochs + 1):
+                e0 = time.time()
 
-            def on_batch(i, n, epoch=epoch):
-                now = time.time()
-                if now - last_push[0] > 0.5 or i == n:
-                    last_push[0] = now
-                    emit("progress", value=((epoch - 1) + i / n) / cfg.epochs)
+                def on_batch(i, n, epoch=epoch):
+                    now = time.time()
+                    if now - last_push[0] > 0.5 or i == n:
+                        last_push[0] = now
+                        emit("progress", value=((fold_number - 1) * cfg.epochs + epoch - 1 + i / n) / (len(folds) * cfg.epochs))
 
-            tr_loss, tr_acc = run_epoch(
-                model,
-                train_dl,
-                criterion,
-                optimizer,
-                device,
-                True,
-                should_stop,
-                on_batch,
-            )
-            va_loss, va_acc = run_epoch(
-                model, val_dl, criterion, None, device, False, should_stop
-            )
-            scheduler.step()
-            rec = {
-                "epoch": epoch,
-                "train_loss": tr_loss,
-                "train_acc": tr_acc,
-                "val_loss": va_loss,
-                "val_acc": va_acc,
-                "seconds": time.time() - e0,
-            }
-            history.append(rec)
-            emit("epoch", record=rec)
-            emit(
-                "log",
-                message=f"epoch {epoch}/{cfg.epochs}  train_loss {tr_loss:.4f}  "
-                f"val_loss {va_loss:.4f}  val_acc {va_acc:.3f}",
-            )
-            if va_acc > best_acc:
-                best_acc = va_acc
-                best_state = {
-                    name: tensor.detach().to("cpu", copy=True)
-                    for name, tensor in model.state_dict().items()
+                tr_loss, tr_acc = run_epoch(
+                    model, train_dl, criterion, optimizer, device, True, should_stop, on_batch
+                )
+                va_loss, va_acc = run_epoch(
+                    model, val_dl, criterion, None, device, False, should_stop
+                )
+                scheduler.step()
+                rec = {
+                    "epoch": epoch,
+                    "train_loss": tr_loss,
+                    "train_acc": tr_acc,
+                    "val_loss": va_loss,
+                    "val_acc": va_acc,
+                    "seconds": time.time() - e0,
+                    "fold": fold_number,
                 }
+                history.append(rec)
+                emit("epoch", record=rec)
+                emit(
+                    "log",
+                    message=f"fold {fold_number}/{len(folds)} epoch {epoch}/{cfg.epochs}  train_loss {tr_loss:.4f}  "
+                    f"val_loss {va_loss:.4f}  val_acc {va_acc:.3f}",
+                )
+                if va_acc > fold_best_acc:
+                    fold_best_acc = va_acc
+                    fold_best_state = {
+                        name: tensor.detach().to("cpu", copy=True)
+                        for name, tensor in model.state_dict().items()
+                    }
+            if fold_best_acc > best_acc:
+                best_acc = fold_best_acc
+                best_state = fold_best_state
+            fold_scores.append(fold_best_acc)
+            del model
+
+        # Rebuild the selected fold model before loading its checkpoint.
+        model, _, _ = build_model(cfg.model, len(classes), cfg.pretrained, cfg.training_mode, cfg.adapter_dim,
+            classifier=cfg.classifier, mlp_activation=cfg.mlp_activation, classifier_bias=cfg.classifier_bias,
+            mlp_hidden=cfg.mlp_hidden, mlp_dropout=cfg.mlp_dropout, log=lambda m: emit("log", message=m))
+        model.to(device)
 
         emit(
             "stage",
@@ -874,6 +878,7 @@ def run_pipeline(
             },
             "history": history,
             "best_val_acc": best_acc,
+            "k_fold_scores": fold_scores if cfg.k_folds else None,
             "test": test,
             "device": str(device),
             "weights": str(used_weights) if used_weights is not None else None,
