@@ -1,6 +1,6 @@
 # DeepRig
 
-DeepRig is a local image classification workspace with a FastAPI REST service, a browser dashboard, a PyTorch training worker, optional MLflow tracking, and hardware telemetry.
+DeepRig is a local image classification application with a FastAPI REST service, a browser dashboard, a PyTorch training worker, optional MLflow tracking, and hardware telemetry.
 
 ## Start the prototype
 
@@ -23,9 +23,35 @@ Then open `http://127.0.0.1:5001`. Set `MLFLOW_TRACKING_URI` to use a shared MLf
 
 ## Model catalog
 
-The workspace exposes eleven torchvision backbones: ResNet-18, ResNet-34, ResNet-50, EfficientNet-B0, EfficientNet-B1, MobileNet-V2, MobileNet-V3 Small, MobileNet-V3 Large, VGG-16, DenseNet-121, and ViT-B/16. This consolidates the model choices in the newer CIFAR-10 benchmark and the earlier terminal prototype.
+The dashboard exposes eleven torchvision backbones: ResNet-18, ResNet-34, ResNet-50, EfficientNet-B0, EfficientNet-B1, MobileNet-V2, MobileNet-V3 Small, MobileNet-V3 Large, VGG-16, DenseNet-121, and ViT-B/16. This consolidates the model choices in the newer CIFAR-10 benchmark and the earlier terminal prototype.
 
-Each run can use a frozen pretrained backbone with DeepRig's 512-dimensional adapter, or fine-tune the full backbone. For the existing CNNs, unavailable pretrained weights fall back to random initialization and full fine-tuning, with a log message. ViT fails clearly if requested pretrained weights cannot be loaded.
+## Configurable runs
+
+The dashboard, REST form and CLI use the same configuration checks. Values in
+the table are API field names. CLI flags use hyphens in place of underscores.
+
+| Step | Controls and behavior |
+| --- | --- |
+| Dataset | **Analyze dataset** previews counts per class and split, warnings, and the range of image sizes from up to 64 training samples. Previewing a ZIP extracts a temporary copy. The worker analyzes the data again on execution. |
+| Patches | `patch_mode=whole` uses the whole-image preprocessing policy. `grid` cuts `grid_rows × grid_cols` source regions in row-major order before resizing. Both axes accept 1–32. Choose a 1 × 1 grid to keep the full field of view with padding. |
+| Backbone | `training_mode=frozen` requires pretrained weights. `finetune` updates the encoder with random or pretrained initialization. Use `image_size` to select the encoder input size. ViT-B/16 requires 224. |
+| Adapter (API and CLI only) | New dashboard runs always use bypass. Saved runs retain their original settings. `adapter_type=bypass` preserves the backbone feature width. `linear` uses one affine projection to `adapter_dim`. `mlp` also uses `adapter_hidden` before the output projection. `residual` uses `adapter_dim` as a bottleneck, starts with a zero correction and keeps the original width. `legacy` applies projection, activation and dropout. Choose `adapter_activation` and `adapter_dropout` independently of the classifier. |
+| Classifier | Linear and MLP variants average tile features before classification. MIL heads aggregate per-tile embeddings. CLAM and CHOWDER require at least `2 × mil_k` tiles. |
+| Training | `loss=cross_entropy` or `balanced` (inverse training class frequency). `scheduler=cosine` or `constant`. The last batch is retained. |
+| Evaluation | `selection_metric=val_acc` or `val_f1` maximizes the score. `val_loss` minimizes unweighted validation cross-entropy. Ties retain the first epoch. The stored `selection` records the criterion, score and epoch. The test split is evaluated after selection. |
+
+Example from this directory with a dataset in `images` and the parent virtual environment.
+
+```powershell
+..\.venv\Scripts\python.exe run_cli.py --dataset images --model resnet18 --training-mode frozen --patch-mode grid --grid-rows 2 --grid-cols 3 --adapter-type residual --adapter-dim 128 --classifier mil_clam --mil-k 2 --selection-metric val_f1 --batch-size 4
+```
+
+Existing checkpoints and API calls without the new fields use `auto` for
+extraction and adaptation. This preserves the original whole-image or four-tile
+MIL paths, including the CNN resize-before-split operation, and the original
+adapter or full fine-tuning model layout. The historical CNN fallback to random
+initialization applies only to legacy automatic configurations. Explicit frozen
+runs fail if the pretrained weights cannot be loaded.
 
 ## ViT-B/16 whole-image classification
 
@@ -34,11 +60,9 @@ Choose **ViT-B/16**, **Linear** classifier, and **224** image size. The model us
 The [official torchvision implementation](https://docs.pytorch.org/vision/stable/_modules/torchvision/models/vision_transformer.html)
 defines the model, named head, weight preset, and required input size.
 This ports the Lab's `heads` classifier handling and weight-derived input policy
-into the dashboard's existing training worker. It retains the dashboard adapter
-(Linear, ReLU, Dropout), rather than importing the Lab's BatchNorm adapter.
+into the dashboard's existing training worker. The original 512-dimensional
+adapter remains available through the API and CLI as `legacy`.
 
-- **Adapter** freezes the 768-dimensional encoder and trains the dashboard adapter
-  and classification head. **Fine-tune** trains the encoder and new class head.
 - Evaluation converts images to RGB, resizes the shorter edge to 256 with bilinear
   interpolation, center-crops to 224, and applies the weight preset's normalization.
   This matches the Lab evaluation transform. Cropping can remove edge content;
@@ -48,11 +72,7 @@ into the dashboard's existing training worker. It retains the dashboard adapter
 - New checkpoints record the resolved weights and exact evaluation preprocessing.
   `/predict` reconstructs the architecture without downloading weights and uses the
   saved policy. Older CNN checkpoints retain their previous loading behavior.
-- ViT requires 224-pixel encoder inputs. All six MIL heads use the same ViT
-  tile preprocessing when selected with ViT-B/16.
-- Explicitly disabling pretrained weights uses random initialization. If adapter
-  mode was selected, the existing dashboard behavior switches to full fine-tuning
-  and records `actual_training_mode`.
+- Explicit grid extraction uses the tile policy below with any classifier.
 
 ## Backend verification
 
@@ -78,45 +98,39 @@ validate backend behavior; their accuracy is not a model-quality benchmark.
 
 ## Multiple instance learning
 
-In **New run → Classifier**, choose **Multiple instance learning · mean pooling** or **Multiple instance learning · attention pooling**. Each image forms a bag of four quadrant patches with one label from its class folder. The backbone and configurable MLP encode each patch. Mean pooling averages the four embeddings. Attention pooling learns a weight for each patch before combining them. Both produce one prediction per image.
+In **New run → Patches**, choose **Dynamic grid**. Then select a MIL head
+in **Classifier**. Mean pooling averages tile embeddings. Attention pooling
+learns a weight for each tile. Each source image contributes a single label.
 
 Choose **ABMIL · gated attention** for the gated pooling operator from
 [Ilse, Tomczak and Welling, ICML 2018, equation 9](https://proceedings.mlr.press/v80/ilse18a.html).
 It multiplies tanh-transformed and sigmoid-transformed patch features, scores each
 patch, and normalizes the scores across the bag before taking a weighted sum. The
 existing attention option uses ungated pooling and remains available for comparison.
-DeepRig uses a 64-unit attention network, its existing four image quadrants, and
-its multiclass classifier. These heads use image bags. Whole-slide tiling uses a
-separate dataset format and sampling protocol.
+Adjust `attention_dim` for attention pooling, ABMIL or CLAM. The default is 64.
 
-#### ViT-B/16 patch preprocessing
+#### Dynamic grid preprocessing
 
-Select **ViT-B/16** and a MIL head: **Mean pooling**, **Attention pooling**,
-**ABMIL**, **CLAM**, **CHOWDER**, or **ABMILX**. DeepRig cuts the original RGB image into four quadrants before resizing. Each patch is
-resized proportionally, then padded to 224 × 224 using the ImageNet channel
-means as the fill color. This keeps the patch edges in view and avoids stretching.
-The tile then receives the ViT weight preset's normalization. When enabled,
-training augmentation flips the whole image horizontally before it is cut.
-Validation, test and uploaded predictions use the deterministic tile transform.
-
-The batch shape is `[batch, 4, 3, 224, 224]`. The model encodes each tile with
-the same ViT, then groups the four feature vectors for the classifier. The tile
-policy is stored in the checkpoint. The whole-image ViT path still uses the
-weight preset's original resize and center crop. Each MIL image costs four
-encoder passes, so start with a smaller batch than for whole-image runs.
+Each grid tile is resized proportionally and padded to the selected encoder
+size using the ImageNet channel means as fill. Augmentation flips the complete
+image horizontally before cropping. Evaluation and uploaded predictions use
+the same deterministic grid policy saved with the checkpoint.
+The batch shape is `[batch, rows × columns, 3, size, size]`. Each tile is
+encoded separately. Reduce batch size for larger grids. Training memory also
+depends on the backbone and whether gradients are enabled.
 
 #### Reference-based MIL heads
 
-All three heads below use DeepRig's shared encoder and four-quadrant image
+All three heads below use DeepRig's shared encoder and variable-size image
 bags. The configurable hidden layers still project each patch before pooling.
 The bag label is the image label, and the output is multiclass logits. The
 published whole-slide results used different tiling and training protocols.
 
 | Classifier | Implemented behavior | DeepRig adaptation |
 | --- | --- | --- |
-| [CLAM](https://www.nature.com/articles/s41551-020-00682-w) | Single gated attention branch and a separate binary instance classifier for each class. The known bag class selects the instance classifier. The highest-attention patch gets a positive pseudo-label and the lowest gets a negative pseudo-label. | One patch per tail so pseudo-labels stay distinct in four-patch bags. Bag and instance cross-entropy use weights 0.7 and 0.3 during training. The validation loss and predictions use the bag classifier. Optional out-of-class subtyping supervision is outside this variant. |
-| [CHOWDER](https://arxiv.org/abs/1802.02212) | A shared linear scorer ranks patches. A 200/100-unit sigmoid MLP learns from the selected high and low scores. | One score per tail, one model per run, and a multiclass output. The configurable dropout applies to the patch projection and the bag classifier MLP. The published ensemble and WSI-specific regularization are outside this variant. |
-| [ABMILX](https://arxiv.org/html/2506.02408v2#S3.SS2) | A shared local scoring MLP operates on separate feature subspaces. Global Attention Plus propagates the local scores through learned query/key similarity and mixes them with a trainable scaling factor before pooling each head. | Eight heads. Feature vectors are padded when needed and the padding is discarded after pooling. Uses the paper's equations 3–4 with DeepRig's common patches, without the paper's separate multiscale WSI sampler. |
+| [CLAM](https://www.nature.com/articles/s41551-020-00682-w) | Single gated attention branch and a separate binary instance classifier for each class. The known bag class selects the instance classifier. The highest and lowest K patches receive positive and negative pseudo-labels respectively. | The default is one patch per tail. The configurable bag weight defaults to 0.7 and the instance weight is its complement. The validation loss and predictions use the bag classifier. Optional out-of-class subtyping supervision is outside this variant. |
+| [CHOWDER](https://arxiv.org/abs/1802.02212) | A shared linear scorer ranks patches. A configurable sigmoid MLP (default 200/100 units) learns from the selected high and low scores. | By default one score per tail, one model per run, and a multiclass output. The configurable dropout applies to the patch projection and the bag classifier MLP. The published ensemble and WSI-specific regularization are outside this variant. |
+| [ABMILX](https://arxiv.org/html/2506.02408v2#S3.SS2) | A shared local scoring MLP operates on separate feature subspaces. Global Attention Plus propagates the local scores through learned query/key similarity and mixes them with a trainable scaling factor before pooling each head. | Eight heads by default. Feature vectors are padded when needed and the padding is discarded after pooling. Uses the paper's equations 3–4 with DeepRig's common patches, without the paper's separate multiscale WSI sampler. |
 
 To compare the heads, use the same dataset, split, backbone, patch preprocessing,
 and seeds. The CLAM training loss includes the auxiliary term; use the validation
@@ -191,6 +205,7 @@ the same images. Keep the manifest and referenced files available for reruns.
 
 - `GET /api/health`, `/api/models`, `/api/datasets`, `/api/experiments`
 - `GET /api/hardware`, `/api/hardware/gpus`, `/api/tracking`
+- `POST /api/datasets/analyze` to preview a dataset with the experiment form without queuing training
 - `POST /api/experiments` to upload a dataset and queue a run
 - `GET /api/experiments/{id}` and `/stream` for run state and live events
 - `POST /api/experiments/{id}/cancel`, `/rerun`, `/review`, and `/predict`

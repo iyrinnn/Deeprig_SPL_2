@@ -4,13 +4,14 @@ validate -> split -> build model -> train -> evaluate.
 Only `dataset_dir` and `model` are required. Everything else has a default.
 """
 import csv
-from collections import Counter
 import json
+import math
 import random
 import re
-import zipfile
 import time
-from dataclasses import dataclass, asdict
+import zipfile
+from collections import Counter
+from dataclasses import asdict
 from pathlib import Path
 
 import torch
@@ -19,19 +20,20 @@ from PIL import Image
 from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms
-from torchvision.transforms import functional as TF
 from torchvision.datasets import CIFAR10, CIFAR100
+from torchvision.transforms import functional as TF
 
+from .configuration import Config
+from .hardware import resolve_device
 from .mil import ClamHead
 from .models import (
+    VIT_MIL_CLASSIFIERS,
     ConfigError,
     FeatureClassifier,
-    VIT_MIL_CLASSIFIERS,
     build_model,
     get_weights,
     validate_model_options,
 )
-from .hardware import resolve_device
 
 IMG_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp", ".tif", ".tiff"}
 MIN_PER_CLASS = 5
@@ -46,32 +48,6 @@ class Cancelled(Exception):
     pass
 
 
-@dataclass
-class Config:
-    model: str = "resnet18"
-    epochs: int = 5
-    batch_size: int = 32
-    lr: float = 3e-4
-    optimizer: str = "adam"
-    image_size: int = 224
-    val_split: float = 0.15
-    test_split: float = 0.15
-    pretrained: bool = True
-    training_mode: str = "adapter"
-    adapter_dim: int = 512
-    augment: bool = True
-    seed: int = 42
-    num_workers: int = 0
-    device: str = "auto"
-    classifier: str = "linear"
-    mlp_hidden: str = "256"
-    mlp_activation: str = "relu"
-    classifier_bias: bool = True
-    mlp_dropout: float = 0.2
-    image_column: str = ""
-    label_column: str = ""
-    split_column: str = ""
-    image_root: str = ""
 # --------------------------------------------------------------------------- data
 COLUMN_NAMES = {
     "image": ("image_path", "filename", "file_name", "image_id", "image", "filepath", "path"),
@@ -496,9 +472,22 @@ class ImageListDataset(Dataset):
 def preprocessing_spec(cfg: Config, weights=None):
 
     validate_model_options(cfg.model, cfg.image_size, cfg.classifier)
+    if cfg.patch_mode == "grid":
+        return {
+            "version": 2,
+            "policy": "grid_letterbox",
+            "color_mode": "RGB",
+            "tile_size": cfg.image_size,
+            "grid": [cfg.grid_rows, cfg.grid_cols],
+            "mean": [0.485, 0.456, 0.406],
+            "std": [0.229, 0.224, 0.225],
+            "interpolation": "bilinear",
+            "antialias": True,
+            "fill": [124, 116, 104],
+        }
     if cfg.model == "vit_b_16":
         preset = (weights or get_weights(cfg.model)).transforms()
-        if cfg.classifier in VIT_MIL_CLASSIFIERS:
+        if cfg.patch_mode == "auto" and cfg.classifier in VIT_MIL_CLASSIFIERS:
             return {
                 "version": 1,
                 "policy": "vit_quadrant_letterbox",
@@ -534,9 +523,10 @@ def preprocessing_spec(cfg: Config, weights=None):
     }
 
 
-class ViTQuadrantTransform:
+class GridTransform:
     def __init__(self, spec, augment=False):
         self.size = spec["tile_size"]
+        self.rows, self.cols = spec["grid"]
         self.norm = transforms.Normalize(spec["mean"], spec["std"])
         self.interpolation = transforms.InterpolationMode(spec["interpolation"])
         self.antialias = spec["antialias"]
@@ -548,21 +538,24 @@ class ViTQuadrantTransform:
         if self.flip is not None:
             image = self.flip(image)
         width, height = image.size
-        if min(width, height) < 2:
+        if width < self.cols or height < self.rows:
             image = TF.pad(
                 image,
-                [0, 0, max(0, 2 - width), max(0, 2 - height)],
+                [0, 0, max(0, self.cols - width), max(0, self.rows - height)],
                 padding_mode="edge",
             )
             width, height = image.size
-        xs, ys = (0, width // 2, width), (0, height // 2, height)
+        xs = [i * width // self.cols for i in range(self.cols + 1)]
+        ys = [i * height // self.rows for i in range(self.rows + 1)]
         tiles = []
-        for row in range(2):
-            for column in range(2):
+        for row in range(self.rows):
+            for column in range(self.cols):
                 patch = image.crop((xs[column], ys[row], xs[column + 1], ys[row + 1]))
                 ratio = self.size / max(patch.size)
                 w, h = (max(1, round(length * ratio)) for length in patch.size)
-                tile = TF.resize(patch, [h, w], self.interpolation, antialias=self.antialias)
+                tile = TF.resize(
+                    patch, [h, w], self.interpolation, antialias=self.antialias
+                )
                 canvas = Image.new("RGB", (self.size, self.size), self.fill)
                 canvas.paste(tile, ((self.size - w) // 2, (self.size - h) // 2))
                 tiles.append(self.norm(TF.to_tensor(canvas)))
@@ -574,17 +567,32 @@ def make_transforms(cfg: Config, weights=None, preprocessing=None):
     spec = (
         preprocessing if preprocessing is not None else preprocessing_spec(cfg, weights)
     )
-    if spec.get("version") != 1 or spec.get("color_mode") != "RGB":
+    grid = cfg.patch_mode == "grid"
+    if spec.get("version") != (2 if grid else 1) or spec.get("color_mode") != "RGB":
         raise ConfigError("Unsupported checkpoint preprocessing version or color mode.")
-    vit_mil = cfg.model == "vit_b_16" and cfg.classifier in VIT_MIL_CLASSIFIERS
-    if spec.get("policy") == "vit_quadrant_letterbox":
-        if not vit_mil or spec.get("tile_size") != 224 or spec.get("grid") != [2, 2]:
-            raise ConfigError("Unexpected tile preprocessing for this classifier or checkpoint.")
-        eval_tf = ViTQuadrantTransform(spec)
-        train_tf = ViTQuadrantTransform(spec, augment=True) if cfg.augment else eval_tf
+    vit_mil = (
+        cfg.patch_mode == "auto"
+        and cfg.model == "vit_b_16"
+        and cfg.classifier in VIT_MIL_CLASSIFIERS
+    )
+    if grid or spec.get("policy") in {"grid_letterbox", "vit_quadrant_letterbox"}:
+        expected = "grid_letterbox" if grid else "vit_quadrant_letterbox"
+        if (
+            not (grid or vit_mil)
+            or spec.get("policy") != expected
+            or spec.get("tile_size") != cfg.image_size
+            or spec.get("grid") != list(cfg.grid)
+        ):
+            raise ConfigError(
+                "Tile preprocessing does not match the saved configuration."
+            )
+        eval_tf = GridTransform(spec)
+        train_tf = GridTransform(spec, augment=True) if cfg.augment else eval_tf
         return train_tf, eval_tf
     if vit_mil:
-        raise ConfigError("ViT MIL requires the saved quadrant tile preprocessing policy.")
+        raise ConfigError(
+            "ViT MIL requires the saved quadrant tile preprocessing policy."
+        )
     norm = transforms.Normalize(spec["mean"], spec["std"])
     interpolation = transforms.InterpolationMode(spec["interpolation"])
     resize = transforms.Resize(
@@ -635,6 +643,65 @@ def make_optimizer(cfg: Config, params):
     raise ConfigError(f"Unknown optimizer '{cfg.optimizer}'. Use adam, adamw or sgd.")
 
 
+def analyze_splits(parts, cfg):
+    train, val, test, classes, counts = parts
+    if not train or not val or not test:
+        raise PipelineError(
+            "Training, validation and test splits must all contain images."
+        )
+    distribution = {}
+    for name, items in (("train", train), ("val", val), ("test", test)):
+        frequencies = Counter(label for _, label in items)
+        distribution[name] = [frequencies[i] for i in range(len(classes))]
+        if min(distribution[name]) == 0:
+            raise PipelineError(f"The {name} split needs examples of every class.")
+    # Only inspect training image sizes. No evaluation images influence the configuration.
+    sample = random.Random(cfg.seed).sample(train, min(64, len(train)))
+    sizes = []
+    for source, _ in sample:
+        if isinstance(source, Path):
+            with Image.open(source) as image:
+                sizes.append(image.size)
+        elif isinstance(source, tuple):
+            archive, member = source
+            with (
+                zipfile.ZipFile(archive.path) as z,
+                z.open(member) as f,
+                Image.open(f) as image,
+            ):
+                sizes.append(image.size)
+        else:
+            sizes.append((source.shape[1], source.shape[0]))
+    widths, heights = zip(*sizes)
+    warnings = []
+    rows, cols = cfg.grid
+    if min(widths) < cols or min(heights) < rows:
+        warnings.append("Some sampled images need edge padding to fill this grid.")
+    if max(distribution["train"]) > 2 * min(distribution["train"]):
+        warnings.append(
+            "Uneven training classes. Consider balanced loss and validation macro F1."
+        )
+    return {
+        "classes": classes,
+        "class_counts": counts,
+        "distribution": distribution,
+        "splits": {"train": len(train), "val": len(val), "test": len(test)},
+        "sample_size": len(sample),
+        "width": [min(widths), max(widths)],
+        "height": [min(heights), max(heights)],
+        "warnings": warnings,
+        "tiles_per_image": cfg.tile_count,
+    }
+
+
+def inspect_dataset(path, cfg):
+    messages = []
+    parts = load_splits(
+        find_dataset_root(path), cfg, lambda event, message: messages.append(message)
+    )
+    return {**analyze_splits(parts, cfg), "messages": messages}
+
+
 def run_epoch(
     model, loader, criterion, optimizer, device, train, should_stop, on_batch=None
 ):
@@ -645,28 +712,48 @@ def run_epoch(
         and isinstance(model.mil_head, ClamHead)
     )
     total_loss, correct, n = 0.0, 0, 0
+    targets, predictions = [], []
     with torch.enable_grad() if train else torch.no_grad():
         for i, (x, y) in enumerate(loader):
             should_stop()
             x, y = x.to(device), y.to(device)
             if train:
                 optimizer.zero_grad()
+                # Keep the final singleton batch. CNN batch norm cannot estimate
+                # variance from a single value at 1x1 spatial resolution.
+                if x.shape[0] == 1:
+                    for layer in model.modules():
+                        if isinstance(layer, nn.modules.batchnorm._BatchNorm):
+                            layer.eval()
             if clam:
                 out, instance_loss = model(x, instance_labels=y)
                 weight = model.mil_head.bag_loss_weight
-                loss = weight * criterion(out, y) + (1 - weight) * instance_loss
+                loss = weight * criterion(out, y).mean() + (1 - weight) * instance_loss
             else:
                 out = model(x)
-                loss = criterion(out, y)
+                loss = criterion(out, y).mean()
             if train:
                 loss.backward()
                 optimizer.step()
-            total_loss += loss.item() * x.size(0)
+                if x.shape[0] == 1:
+                    model.train()
+            else:
+                targets.extend(y.cpu().tolist())
+                predictions.extend(out.argmax(1).cpu().tolist())
+            value = loss.item()
+            if not math.isfinite(value):
+                raise PipelineError("Non-finite loss. Check the inputs and learning rate.")
+            total_loss += value * x.size(0)
             correct += (out.argmax(1) == y).sum().item()
             n += x.size(0)
             if on_batch:
                 on_batch(i + 1, len(loader))
-    return total_loss / n, correct / n
+    if train:
+        return total_loss / n, correct / n
+    f1 = precision_recall_fscore_support(
+        targets, predictions, average="macro", zero_division=0
+    )[2]
+    return total_loss / n, correct / n, float(f1)
 
 
 def evaluate(model, loader, device, num_classes, should_stop):
@@ -682,7 +769,7 @@ def evaluate(model, loader, device, num_classes, should_stop):
         y_true, y_pred, average="macro", zero_division=0
     )
     pc, rc, fc, sup = precision_recall_fscore_support(
-        y_true, y_pred, labels=labels, zero_division=0
+        y_true, y_pred, labels=labels, average=None, zero_division=0
     )
     return {
         "accuracy": sum(a == b for a, b in zip(y_true, y_pred)) / len(y_true),
@@ -710,6 +797,7 @@ def run_pipeline(
     should_stop=lambda: None,
 ):
 
+    cfg.validate()
     t0 = time.time()
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -724,26 +812,20 @@ def run_pipeline(
 
     try:
         emit("stage", name="validate", message="Checking the dataset")
-        validate_model_options(cfg.model, cfg.image_size, cfg.classifier)
-        if cfg.epochs < 1 or cfg.batch_size < 1 or cfg.lr <= 0 or cfg.adapter_dim < 1:
-            raise PipelineError("epochs, batch_size and lr must be positive.")
-        if cfg.training_mode not in {"adapter", "finetune"}:
-            raise PipelineError("training_mode must be 'adapter' or 'finetune'.")
-        if cfg.val_split + cfg.test_split >= 0.8:
-            raise PipelineError("val_split + test_split must be below 0.8.")
         root = find_dataset_root(dataset_dir)
         should_stop()
 
         emit("stage", name="split", message="Splitting into train / validation / test")
-        train_items, val_items, test_items, classes, counts = load_splits(
-            root, cfg, emit
-        )
+        parts = load_splits(root, cfg, emit)
+        analysis = analyze_splits(parts, cfg)
+        train_items, val_items, test_items, classes, counts = parts
+        for warning in analysis["warnings"]:
+            emit("log", message=warning)
+        emit("log", message=f"Grid {cfg.grid} · {cfg.tile_count} input(s) per image")
         emit(
             "log",
             message=f"{sum(counts.values())} images, {len(classes)} classes: {', '.join(classes)}",
         )
-        if not train_items:
-            raise PipelineError("Not enough images left for training after splitting.")
         emit(
             "log",
             message=f"train {len(train_items)} | val {len(val_items)} | test {len(test_items)}",
@@ -759,7 +841,6 @@ def run_pipeline(
         train_dl = DataLoader(
             ImageListDataset(train_items, train_tf),
             shuffle=True,
-            drop_last=len(train_items) > cfg.batch_size,
             **kw,
         )
         val_dl = DataLoader(ImageListDataset(val_items, eval_tf), **kw)
@@ -771,23 +852,26 @@ def run_pipeline(
             len(classes),
             cfg.pretrained,
             cfg.training_mode,
-            cfg.adapter_dim,
-            classifier=cfg.classifier,
-            mlp_activation=cfg.mlp_activation,
-            classifier_bias=cfg.classifier_bias,
-            mlp_hidden=cfg.mlp_hidden,
-            mlp_dropout=cfg.mlp_dropout,
+            **cfg.model_options(),
             log=lambda m: emit("log", message=m),
         )
         model.to(device)
-        criterion = nn.CrossEntropyLoss()
+        class_weights = None
+        if cfg.loss == "balanced":
+            freq = torch.tensor(analysis["distribution"]["train"], device=device)
+            class_weights = len(train_items) / (len(classes) * freq.float())
+        # Average weighted samples over the batch, including batches of one.
+        criterion = nn.CrossEntropyLoss(weight=class_weights, reduction="none")
+        validation_loss = nn.CrossEntropyLoss()
         trainable = [
             parameter for parameter in model.parameters() if parameter.requires_grad
         ]
         optimizer = make_optimizer(cfg, trainable)
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-            optimizer, T_max=cfg.epochs
-        )
+        scheduler = None
+        if cfg.scheduler == "cosine":
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+                optimizer, T_max=cfg.epochs
+            )
         emit("log", message=f"Device: {device}")
         emit(
             "log",
@@ -795,7 +879,7 @@ def run_pipeline(
         )
 
         emit("stage", name="train", message="Training")
-        best_acc, best_state, history = -1.0, None, []
+        best, best_state, history = None, None, []
         last_push = [0.0]
         for epoch in range(1, cfg.epochs + 1):
             e0 = time.time()
@@ -816,16 +900,18 @@ def run_pipeline(
                 should_stop,
                 on_batch,
             )
-            va_loss, va_acc = run_epoch(
-                model, val_dl, criterion, None, device, False, should_stop
+            va_loss, va_acc, va_f1 = run_epoch(
+                model, val_dl, validation_loss, None, device, False, should_stop
             )
-            scheduler.step()
+            if scheduler:
+                scheduler.step()
             rec = {
                 "epoch": epoch,
                 "train_loss": tr_loss,
                 "train_acc": tr_acc,
                 "val_loss": va_loss,
                 "val_acc": va_acc,
+                "val_f1": va_f1,
                 "seconds": time.time() - e0,
             }
             history.append(rec)
@@ -835,8 +921,13 @@ def run_pipeline(
                 message=f"epoch {epoch}/{cfg.epochs}  train_loss {tr_loss:.4f}  "
                 f"val_loss {va_loss:.4f}  val_acc {va_acc:.3f}",
             )
-            if va_acc > best_acc:
-                best_acc = va_acc
+            metric = cfg.selection_metric
+            if best is None or (
+                rec[metric] < best[metric]
+                if metric == "val_loss"
+                else rec[metric] > best[metric]
+            ):
+                best = rec
                 best_state = {
                     name: tensor.detach().to("cpu", copy=True)
                     for name, tensor in model.state_dict().items()
@@ -847,10 +938,21 @@ def run_pipeline(
             name="evaluate",
             message="Evaluating the best model on the test set",
         )
+        selection = {
+            "metric": cfg.selection_metric,
+            "epoch": best["epoch"],
+            "score": best[cfg.selection_metric],
+        }
+        emit(
+            "log",
+            message=f"Selected epoch {best['epoch']} by {cfg.selection_metric} = {selection['score']:.4f}",
+        )
         model.load_state_dict(best_state)
         torch.save(
             {
                 "state_dict": best_state,
+                "selection": selection,
+                "schema_version": 2,
                 "classes": classes,
                 "config": asdict(cfg),
                 "actual_training_mode": actual_training_mode,
@@ -873,7 +975,9 @@ def run_pipeline(
                 "test": len(test_items),
             },
             "history": history,
-            "best_val_acc": best_acc,
+            "best_val_acc": max(row["val_acc"] for row in history),
+            "selection": selection,
+            "analysis": analysis,
             "test": test,
             "device": str(device),
             "weights": str(used_weights) if used_weights is not None else None,

@@ -1,6 +1,7 @@
 import json
 import sqlite3
 import time
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,11 +33,13 @@ COLUMNS = [
 ]
 
 
+@contextmanager
 def _conn():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    c = sqlite3.connect(DB_PATH, timeout=30)
-    c.row_factory = sqlite3.Row
-    return c
+    # The sqlite transaction context commits or rolls back but leaves the file open.
+    with closing(sqlite3.connect(DB_PATH, timeout=30)) as c, c:
+        c.row_factory = sqlite3.Row
+        yield c
 
 
 def init():

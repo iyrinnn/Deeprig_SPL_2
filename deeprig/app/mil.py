@@ -21,12 +21,13 @@ class GatedAttentionPool(nn.Module):
 
 
 class ClamHead(nn.Module):
-    bag_loss_weight = 0.7
-
-    def __init__(self, features, classes, bias=True, k=1):
+    def __init__(
+        self, features, classes, bias=True, k=1, attention_dim=64, bag_loss_weight=0.7
+    ):
         super().__init__()
         self.k = k
-        self.attention = GatedAttentionPool(features)
+        self.bag_loss_weight = bag_loss_weight
+        self.attention = GatedAttentionPool(features, attention_dim)
         self.classifier = nn.Linear(features, classes, bias=bias)
         self.instance_classifiers = nn.Linear(features, classes * 2)
 
@@ -52,18 +53,18 @@ class ClamHead(nn.Module):
 
 
 class ChowderHead(nn.Module):
-    def __init__(self, features, classes, dropout, bias=True, k=1):
+    def __init__(self, features, classes, dropout, bias=True, k=1, hidden=(200, 100)):
         super().__init__()
         self.k = k
         self.tile_score = nn.Linear(features, 1, bias=False)
         self.classifier = nn.Sequential(
-            nn.Linear(2 * k, 200),
+            nn.Linear(2 * k, hidden[0]),
             nn.Sigmoid(),
             nn.Dropout(dropout),
-            nn.Linear(200, 100),
+            nn.Linear(hidden[0], hidden[1]),
             nn.Sigmoid(),
             nn.Dropout(dropout),
-            nn.Linear(100, classes, bias=bias),
+            nn.Linear(hidden[1], classes, bias=bias),
         )
 
     def evidence(self, instances):

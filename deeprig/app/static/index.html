@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>DeepRig · DL workspace</title>
+    <title>DeepRig · Image lab</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -829,13 +829,20 @@
       .workflow-modal {
         width: min(1180px, 100%);
       }
+      .workflow-modal .modalfoot {
+        position: sticky;
+        bottom: 0;
+        background: #fff;
+        border-radius: 0 0 8px 8px;
+        z-index: 1;
+      }
       .workflow-modal .modalbody {
         padding: 0 0 20px;
       }
       .workflow-canvas {
         display: flex;
-        gap: 32px;
-        padding: 24px;
+        gap: 20px;
+        padding: 20px;
         overflow-x: auto;
         background-color: #f5f7fa;
         background-image: radial-gradient(#ccd3df 1px, transparent 1px);
@@ -859,7 +866,7 @@
         position: absolute;
         left: calc(100% + 1px);
         top: 42%;
-        width: 32px;
+        width: 20px;
         text-align: center;
         color: #8995a6;
       }
@@ -868,6 +875,24 @@
         padding: 16px;
         box-shadow: 0 0 0 4px #e2755115;
       }
+      .workflow-node { font-size: 13px; }
+      .workflow-inspector .wide { grid-column: 1 / -1; min-width: 0; }
+      .workflow-inspector .formfield { min-width: 0; }
+      .workflow-inspector .formgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      @media (max-width: 650px) {
+        .workflow-inspector .formgrid { grid-template-columns: minmax(0, 1fr); }
+      }
+      #grid-diagram {
+        width: 132px; height: 100px; border: 1px solid #b64821;
+        background-image: linear-gradient(to right, #d0653d 1px, transparent 1px),
+          linear-gradient(to bottom, #d0653d 1px, transparent 1px);
+        background-color: #fff3eb;
+        flex-shrink: 0;
+      }
+      .patch-legend { display: flex; align-items: center; gap: 20px; }
+      .workflow-panel .subtle { line-height: 1.6; }
+      #analysis-result { max-height: 270px; overflow: auto; }
+      #analysis-result table { min-width: 0; }
       .workflow-inspector {
         max-width: 820px;
         padding: 24px;
@@ -917,11 +942,11 @@
       <aside class="sidebar">
         <div class="brand">
           <div class="brandmark">D</div>
-          <span>DeepRig<small>DL workspace</small></span>
+          <span>DeepRig<small>Image lab</small></span>
         </div>
         <button class="new-btn" onclick="openNewRun()">＋ &nbsp;New run</button>
-        <nav class="navgroup" aria-label="Workspace">
-          <div class="navlabel">Workspace</div>
+        <nav class="navgroup" aria-label="Dashboard">
+          <div class="navlabel">Dashboard</div>
           <button class="navitem active" data-page="home">
             <span class="ico">⌂</span>Home
           </button>
@@ -942,14 +967,14 @@
           </button>
         </nav>
         <div class="sidebarfoot">
-          <b>Research workspace</b>Image classification<br />FastAPI · PyTorch ·
+          <b>Experiment lab</b>Image classification<br />FastAPI · PyTorch ·
           MLflow
         </div>
       </aside>
       <div class="main">
         <div class="topbar">
           <div class="crumb">
-            <span>Workspace</span><span>›</span><b id="crumb">Home</b>
+            <span>Dashboard</span><span>›</span><b id="crumb">Home</b>
           </div>
           <div class="topright">
             <span id="gpu-top"
@@ -988,6 +1013,7 @@
       aria-labelledby="newtitle"
     >
       <form class="modal workflow-modal" id="newform">
+        <input type="hidden" name="adapter_type" value="bypass" />
         <div class="modalhead">
           <div>
             <h2 id="newtitle">New experiment</h2>
@@ -1065,11 +1091,30 @@
               ><select id="model" name="model" required></select>
             </div>
             <div class="formfield">
-              <label for="training_mode">Training strategy</label
+              <label for="training_mode">Backbone updates</label
               ><select id="training_mode" name="training_mode">
-                <option value="adapter">Frozen backbone + 512-D adapter</option>
+                <option value="frozen">Frozen backbone</option>
                 <option value="finetune">Fine-tune full backbone</option>
               </select>
+            </div>
+            <div class="formfield wide" data-panel="1">
+              <label for="patch_mode">Patch extraction</label>
+              <select id="patch_mode" name="patch_mode">
+                <option value="whole">Whole image</option>
+                <option value="grid">Dynamic grid</option>
+              </select>
+            </div>
+            <div class="formfield" data-panel="1" data-grid>
+              <label for="grid_rows">Rows</label>
+              <input id="grid_rows" name="grid_rows" type="number" min="1" max="32" value="2" required />
+            </div>
+            <div class="formfield" data-panel="1" data-grid>
+              <label for="grid_cols">Columns</label>
+              <input id="grid_cols" name="grid_cols" type="number" min="1" max="32" value="2" required />
+            </div>
+            <div class="patch-legend wide" data-panel="1">
+              <div id="grid-diagram" aria-hidden="true"></div>
+              <div><strong id="tile-count"></strong><p class="subtle" id="patch-description"></p></div>
             </div>
             <fieldset
               class="wide"
@@ -1152,8 +1197,28 @@
                     required
                   />
                 </div>
+                <div class="formfield" data-heads="mil_clam mil_chowder">
+                  <label for="mil_k">K per tail</label>
+                  <input id="mil_k" name="mil_k" type="number" min="1" value="1" required />
+                </div>
+                <div class="formfield" data-heads="mil_attention mil_abmil mil_clam">
+                  <label for="attention_dim">Attention width</label>
+                  <input id="attention_dim" name="attention_dim" type="number" min="1" max="4096" value="64" required />
+                </div>
+                <div class="formfield" data-heads="mil_clam">
+                  <label for="bag_loss_weight">Bag loss weight</label>
+                  <input id="bag_loss_weight" name="bag_loss_weight" type="number" value="0.7" min="0" max="1" step="any" required />
+                </div>
+                <div class="formfield" data-heads="mil_abmilx">
+                  <label for="attention_heads">Attention heads</label>
+                  <input id="attention_heads" name="attention_heads" type="number" value="8" min="1" max="128" required />
+                </div>
+                <div class="formfield" data-heads="mil_chowder">
+                  <label for="chowder_hidden">Scoring MLP widths</label>
+                  <input id="chowder_hidden" name="chowder_hidden" value="200,100" required />
+                </div>
                 <div id="mil-hint" class="subtle wide hidden">
-                  Each image supplies four patches and one class label.
+                  Each image has one class label.
                 </div>
               </div>
             </fieldset>
@@ -1205,15 +1270,37 @@
               </select>
             </div>
             <div class="formfield">
-              <label for="image_size">Input size</label
-              ><select id="image_size" name="image_size">
-                <option>224</option>
-                <option>160</option>
-                <option>128</option>
-                <option>96</option>
-                <option>64</option>
-                <option>32</option>
+              <label for="loss">Training loss</label>
+              <select id="loss" name="loss">
+                <option value="cross_entropy">Cross-entropy</option>
+                <option value="balanced">Class-balanced cross-entropy</option>
               </select>
+            </div>
+            <div class="formfield">
+              <label for="scheduler">Learning rate schedule</label>
+              <select id="scheduler" name="scheduler">
+                <option value="cosine">Cosine annealing</option>
+                <option value="constant">Constant</option>
+              </select>
+            </div>
+            <div class="formfield wide" data-panel="5">
+              <label for="selection_metric">Select checkpoint by</label>
+              <select id="selection_metric" name="selection_metric">
+                <option value="val_acc">Highest validation accuracy</option>
+                <option value="val_f1">Highest validation macro F1</option>
+                <option value="val_loss">Lowest validation loss</option>
+              </select>
+              <p class="subtle">The selected epoch is evaluated once on the held-out test split.</p>
+            </div>
+            <div class="formfield">
+              <label for="image_size">Encoder input size (px)</label>
+              <input id="image_size" name="image_size" type="number" value="224"
+                min="32" max="1024" list="image-sizes" required />
+              <datalist id="image-sizes">
+                <option value="224"></option><option value="160"></option><option value="128"></option>
+                <option value="96"></option><option value="64"></option><option value="32"></option>
+              </datalist>
+              <span id="resolution-help" class="hint"></span>
             </div>
             <div class="formfield">
               <label for="pretrained">Initialization</label
@@ -1449,7 +1536,7 @@
           (m, r) => Math.max(m, r.test?.accuracy || 0),
           0,
         );
-        return `<div class="kpis"><div class="card kpi"><div class="label">Total runs</div><strong>${rows.length}</strong><small>All experiments in this workspace</small></div><div class="card kpi"><div class="label">Active runs</div><strong>${running.length}</strong><small>Queued or currently training</small></div><div class="card kpi"><div class="label">Completed</div><strong>${done.length}</strong><small>With held-out test evaluation</small></div><div class="card kpi"><div class="label">Best test accuracy</div><strong>${pct(best || null)}</strong><small>Across completed runs</small></div></div>`;
+        return `<div class="kpis"><div class="card kpi"><div class="label">Total runs</div><strong>${rows.length}</strong><small>All local experiments</small></div><div class="card kpi"><div class="label">Active runs</div><strong>${running.length}</strong><small>Queued or currently training</small></div><div class="card kpi"><div class="label">Completed</div><strong>${done.length}</strong><small>With held-out test evaluation</small></div><div class="card kpi"><div class="label">Best test accuracy</div><strong>${pct(best || null)}</strong><small>Across completed runs</small></div></div>`;
       }
       function runDeviceLabel(device) {
         if (!device) return "—";
@@ -1677,7 +1764,7 @@
         const recent = rows.slice(0, 8);
         $("#page").innerHTML =
           head(
-            "DeepRig workspace",
+            "DeepRig dashboard",
             "Experiment overview",
             "",
             '<button class="btn primary" onclick="openNewRun()">＋ New run</button>',
@@ -1777,7 +1864,7 @@
           head(
             "Registry",
             "Model catalog",
-            "Predefined torchvision image-classification backbones, with consistent DeepRig adapter and fine-tuning strategies.",
+            "Predefined torchvision image-classification backbones, with frozen or trainable encoders.",
             '<button class="btn primary" onclick="openNewRun()">＋ New run</button>',
           ) + `<div class="model-grid">${models.map(modelCard).join("")}</div>`;
       }
@@ -1886,7 +1973,7 @@
       function buildWorkflow() {
         const grid = $("#newform .modalbody > .formgrid");
         const fields = [...grid.children];
-        const names = ["Dataset", "Model", "Classifier", "Training", "Results"];
+        const names = ["Dataset", "Patches", "Backbone", "Classifier", "Training", "Evaluation"];
         const canvas = document.createElement("nav");
         canvas.className = "workflow-canvas";
         canvas.setAttribute("aria-label", "Experiment workflow steps");
@@ -1907,15 +1994,11 @@
           grid.append(panel);
         });
         fields.forEach((field) => {
-          const step = field.querySelector(
-            "#dataset, #dataset_path, #image_column",
-          )
-            ? 0
-            : field.querySelector("#model, #training_mode")
-              ? 1
-              : field.querySelector("#classifier")
-                ? 2
-                : 3;
+          const step = field.dataset.panel ?? (
+            field.querySelector("#dataset, #dataset_path, #image_column") ? 0 :
+            field.querySelector("#model, #training_mode, #pretrained, #image_size") ? 2 :
+            field.querySelector("#classifier") ? 3 : 4
+          );
           $(`#workflow-panel-${step} .formgrid`).append(field);
         });
         const source = $("#workflow-panel-0 .formgrid");
@@ -1928,13 +2011,22 @@
           "afterbegin",
           `<div class="formfield wide"><label for="dataset-choice">Dataset</label><select id="dataset-choice" onchange="selectWorkflowDataset()"><option value="">Loading datasets…</option></select><p id="dataset-description" class="subtle"></p></div>`,
         );
-        $("#workflow-panel-4 .formgrid").innerHTML =
-          '<div id="workflow-review" class="wide"></div>';
+        source.insertAdjacentHTML("beforeend",
+          '<div class="wide"><button type="button" id="analyze" class="btn">Analyze dataset</button><div id="analysis-result" aria-live="polite" class="subtle">Preview class counts, image sizes and splits before training.</div></div>');
+        $("#analyze").addEventListener("click", analyzeDataset);
+        $("#workflow-panel-5 .formgrid").insertAdjacentHTML("beforeend",
+          '<div id="workflow-review" class="wide"></div>');
         $("#newform .modalfoot").insertAdjacentHTML(
           "afterbegin",
-          '<button type="button" id="workflow-next" class="btn" onclick="selectWorkflowStep(Math.min(4, workflowStep + 1))">Next step →</button>',
+          '<button type="button" id="workflow-next" class="btn" onclick="selectWorkflowStep(Math.min(5, workflowStep + 1))">Next step →</button>',
         );
+        $("#newform").addEventListener("input", (e) => {
+          if (["grid_rows","grid_cols","mil_k","batch_size"].includes(e.target.id)) updateWorkflow();
+          if (e.target.closest("#workflow-panel-0") || ["val_split","test_split","seed","patch_mode","grid_rows","grid_cols"].includes(e.target.id))
+            clearAnalysis();
+        });
         $("#newform").addEventListener("change", updateWorkflow);
+        $("#newform").addEventListener("input", () => $("#newerr").classList.add("hidden"));
         $("#newform").addEventListener(
           "invalid",
           (event) => {
@@ -1955,11 +2047,13 @@
           node.classList.toggle("active", i === step);
           node.setAttribute("aria-current", i === step ? "step" : "false");
         });
-        $("#workflow-next").classList.toggle("hidden", step === 4);
+        $("#workflow-next").classList.toggle("hidden", step === 5);
+        $(".workflow-node.active").scrollIntoView({block:"nearest",inline:"nearest"});
         updateWorkflow();
       }
       function selectWorkflowDataset() {
         $("#newerr").classList.add("hidden");
+        clearAnalysis();
         const item = workflowDatasets[Number($("#dataset-choice").value)];
         const existing = $("#dataset-choice").value !== "new" && !!item;
         $("#workflow-import").classList.toggle("hidden", existing);
@@ -1974,14 +2068,89 @@
           : "";
         updateWorkflow();
       }
+      let analysisRevision = 0;
+      function clearAnalysis() {
+        analysisRevision++;
+        $("#analysis-result").textContent = "Preview class counts, image sizes and splits before training.";
+      }
+      function experimentForm() {
+        const fd = new FormData($("#newform"));
+        if (fd.get("classifier") !== "linear")
+          fd.set("mlp_hidden", $$("#layer-list input").map((input) => input.value).join(","));
+        for (const [k, v] of [...fd.entries()])
+          if (v === "" || (v instanceof File && !v.name)) fd.delete(k);
+        return fd;
+      }
+      function analysisForm() {
+        const data = experimentForm();
+        const keys = new Set(["model","dataset","dataset_path","seed","val_split","test_split",
+          "patch_mode","grid_rows","grid_cols",...csvFields]);
+        for (const key of [...data.keys()]) if (!keys.has(key)) data.delete(key);
+        return data;
+      }
+      async function analyzeDataset() {
+        const output = $("#analysis-result");
+        const revision = ++analysisRevision;
+        const button = $("#analyze");
+        button.disabled = true;
+        output.textContent = "Checking images and calculating splits…";
+        try {
+          const result = await api("/api/datasets/analyze", {
+            method: "POST", body: analysisForm()
+          });
+          if (revision !== analysisRevision) return;
+          const {train, val, test} = result.splits;
+          const range = ([a,b]) => a === b ? a : `${a}–${b}`;
+          const rows = result.classes.map((label, i) =>
+            `<tr><td>${esc(label)}</td>${["train","val","test"].map(k => `<td>${result.distribution[k][i]}</td>`).join("")}</tr>`).join("");
+          output.innerHTML = `<p><strong>${train+val+test} images · ${result.classes.length} classes</strong><br>
+            ${train} training · ${val} validation · ${test} test<br>
+            Sample of ${result.sample_size} training images · ${range(result.width)} px wide × ${range(result.height)} px high</p>
+            ${[...result.warnings, ...result.messages].map(m => `<div>${esc(m)}</div>`).join("")}
+            <table><thead><tr><th>Class</th><th>Train</th><th>Validation</th><th>Test</th></tr></thead><tbody>${rows}</tbody></table>`;
+        } catch (error) {
+          if (revision === analysisRevision) output.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      }
+      function toggleControls(field, visible) {
+        field.classList.toggle("hidden", !visible);
+        for (const input of field.querySelectorAll("select,input")) input.disabled = !visible;
+      }
+      function updateArchitecture() {
+        const grid = $("#patch_mode").value === "grid";
+        const rows = grid ? Number($("#grid_rows").value) : 1;
+        const cols = grid ? Number($("#grid_cols").value) : 1;
+        const n = rows * cols;
+        const kind = $("#classifier").value;
+        for (const field of $$("[data-grid]")) toggleControls(field, grid);
+        for (const field of $$("[data-heads]"))
+          toggleControls(field, field.dataset.heads.split(" ").includes(kind));
+        $("#tile-count").textContent = grid ? `${rows} × ${cols} grid · ${n} tiles per image` : "Whole image · 1 input";
+        $("#grid-diagram").style.backgroundSize = `${100/Math.max(1,cols)}% ${100/Math.max(1,rows)}%`;
+        const batch = n * Number($("#batch_size").value);
+        const mib = Math.ceil(batch * 3 * 4 * Number($("#image_size").value)**2 / 1048576);
+        $("#patch-description").textContent = grid
+          ? `Tiles are cut before resizing and padded to ${$("#image_size").value} px square. Up to ${batch} tiles per batch (${mib} MiB for inputs alone). ` +
+            (kind.startsWith("mil_") ? "The MIL head pools the tiles." : "Tile features are averaged before classification.")
+          : "One encoder pass per image. Choose a grid to pool information from multiple regions.";
+        const k = $("#mil_k");
+        const limit = Math.floor(n/2);
+        k.max = Math.max(1, limit);
+        k.setCustomValidity(!k.disabled && Number(k.value) > limit
+          ? "Use a grid with at least twice as many tiles as K." : "");
+        $("#mil-hint").textContent = k.disabled
+          ? n === 1 ? "One instance per image. Attention cannot distinguish regions. Choose a dynamic grid to use multiple tiles." : `${n} instances per image. One label per image.`
+          : limit ? `With ${n} tiles, choose K from 1 to ${limit}.` : "This head needs a grid with at least two tiles. Change Patches to Dynamic grid.";
+      }
       function updateWorkflow() {
         const random = $("#pretrained").value === "false";
-        $("#training_mode option[value='adapter']").disabled = random;
+        $("#training_mode option[value='frozen']").disabled = random;
         if (random) $("#training_mode").value = "finetune";
         const vit = $("#model").value === "vit_b_16";
-        [...$("#image_size").options].forEach(
-          (option) => (option.disabled = vit && option.value !== "224"),
-        );
+        $("#image_size").readOnly = vit;
+        $("#resolution-help").textContent = vit ? "This ViT checkpoint requires 224 px." : "32–1024 px per encoder input.";
         if (vit) $("#image_size").value = "224";
         [...$("#classifier").options].forEach(
           (option) =>
@@ -1993,6 +2162,7 @@
         if ($("#classifier").selectedOptions[0]?.disabled)
           $("#classifier").value = "linear";
         updateHeadFields();
+        updateArchitecture();
         const selected = workflowDatasets[Number($("#dataset-choice").value)];
         const dataset =
           $("#dataset-choice").value === "new"
@@ -2002,8 +2172,11 @@
             : selected?.dataset_name || "Choose a dataset";
         const entries = [
           ["Dataset", dataset],
+          ["Extraction", $("#tile-count").textContent],
+          ["Selection", $("#selection_metric").selectedOptions[0].textContent],
+          ["Loss and schedule", $("#loss").selectedOptions[0].textContent + " · " + $("#scheduler").selectedOptions[0].textContent],
           ["Model", $("#model").selectedOptions[0]?.textContent],
-          ["Classifier", $("#classifier").selectedOptions[0]?.textContent],
+          ["Classifier", $("#classifier").selectedOptions[0]?.textContent.trim() + ($("#mil_k").disabled ? "" : " · K = " + $("#mil_k").value)],
           [
             "Input and weights",
             `${$("#image_size").value} × ${$("#image_size").value} · ${$("#pretrained").selectedOptions[0]?.textContent}`,
@@ -2011,7 +2184,7 @@
           ["Training", $("#training_mode").selectedOptions[0]?.textContent],
           [
             "Execution",
-            `${$("#epochs").value} epochs · batch ${$("#batch_size").value} · ${$("#optimizer").value} · learning rate ${$("#lr").value}`,
+            `${$("#epochs").value} epoch${$("#epochs").value === "1" ? "" : "s"} · batch ${$("#batch_size").value} · ${$("#optimizer").value} · learning rate ${$("#lr").value}`,
           ],
           [
             "Reproducibility",
@@ -2073,7 +2246,7 @@
         const err = $("#newerr"),
           submit = $("#submitrun");
         err.classList.add("hidden");
-        const fd = new FormData(e.target);
+        const fd = experimentForm();
         if (!fd.get("dataset_path")?.trim() && !fd.get("dataset")?.name) {
           selectWorkflowStep(0);
           err.textContent =
@@ -2081,15 +2254,6 @@
           err.classList.remove("hidden");
           return;
         }
-        if (fd.get("classifier") !== "linear")
-          fd.set(
-            "mlp_hidden",
-            $$("#layer-list input")
-              .map((input) => input.value)
-              .join(","),
-          );
-        for (const [k, v] of [...fd.entries()])
-          if (v === "" || (v instanceof File && !v.name)) fd.delete(k);
         submit.disabled = true;
         submit.textContent = "Submitting…";
         try {
@@ -2104,6 +2268,7 @@
         } catch (ex) {
           err.textContent = ex.message;
           err.classList.remove("hidden");
+          err.scrollIntoView({block: "center"});
         } finally {
           submit.disabled = false;
           submit.textContent = "Execute workflow";
@@ -2140,7 +2305,7 @@
         }
         selectedRun = null;
         $("#overlay-detail").replaceChildren();
-        document.title = "DeepRig · DL workspace";
+        document.title = "DeepRig · Image lab";
       });
       document.addEventListener("click", (event) => {
         const link = event.target.closest("a[data-run-link]");
@@ -2247,6 +2412,7 @@
         const trainingMode = (mode) =>
           ({
             adapter: "Frozen backbone + adapter",
+            frozen: "Frozen backbone",
             finetune: "Full fine-tuning",
           })[mode] ?? mode;
         const formattedValues = {
@@ -2277,6 +2443,8 @@
         const runtime = [
           ["Device used", device ? runDeviceLabel(device) : undefined],
           ["Training mode used", trainingMode(result.actual_training_mode)],
+          ["Tiles per image", result.analysis?.tiles_per_image],
+          ["Selected checkpoint", result.selection ? `Epoch ${result.selection.epoch} · ${result.selection.metric} ${result.selection.score.toFixed(4)}` : undefined],
           [
             "Initial weights",
             result.weights ??
@@ -2303,6 +2471,11 @@
               mlp_activation: "Hidden activation",
               mlp_dropout: "Hidden layer dropout",
               classifier_bias: "Output bias",
+              attention_dim: "Attention width",
+              attention_heads: "Attention heads",
+              mil_k: "K per tail",
+              chowder_hidden: "Scoring MLP",
+              bag_loss_weight: "Bag loss weight",
             },
           ],
           [
@@ -2311,7 +2484,14 @@
               model: "Backbone",
               pretrained: "Pretrained weights requested",
               training_mode: "Requested training mode",
-              adapter_dim: "Adapter dimension",
+              adapter_type: "Feature adapter",
+              adapter_dim: "Output or bottleneck width",
+              adapter_activation: "Adapter activation",
+              adapter_dropout: "Adapter dropout",
+              adapter_hidden: "Adapter hidden width",
+              loss: "Training loss",
+              scheduler: "Learning rate schedule",
+              selection_metric: "Selection criterion",
               epochs: "Epochs",
               batch_size: "Batch size",
               optimizer: "Optimizer",
@@ -2325,6 +2505,9 @@
             "Data and preprocessing",
             {
               image_size: "Configured image size",
+              patch_mode: "Patch extraction",
+              grid_rows: "Grid rows",
+              grid_cols: "Grid columns",
               augment: "Training augmentation",
               val_split: "Requested validation fraction",
               test_split: "Requested test fraction",
@@ -2350,6 +2533,12 @@
           const entries = [];
           for (const [key, label] of Object.entries(labels)) {
             delete snapshot[key];
+            const applies = document.getElementById(key)?.closest("[data-heads]")?.dataset.heads;
+            if (applies && !applies.split(" ").includes(config.classifier)) continue;
+            if (key.startsWith("grid_") && config.patch_mode !== "grid") continue;
+            if (key.startsWith("adapter_") && config.adapter_type === "bypass") continue;
+            if (key === "adapter_hidden" && config.adapter_type !== "mlp") continue;
+            if (["adapter_dropout","adapter_activation"].includes(key) && config.adapter_type === "linear") continue;
             if (config.classifier === "linear" && key.startsWith("mlp_"))
               continue;
             entries.push([label, formattedValues[key] ?? config[key]]);
@@ -2391,7 +2580,7 @@
                   "",
                 )}<div class="metric"><strong>${secs(res.total_seconds)}</strong><span>Runtime · ${esc(res.device || "")}</span></div></div><div class="subtle">Held-out test set: ${res.splits?.test ?? "—"} images · ${res.splits?.train ?? "—"} train · ${res.splits?.val ?? "—"} validation · ${esc(res.weights || "random initialization")}</div>`
             : ""
-        }<h3 class="sectiontitle" style="margin-top:20px">Training history</h3><div class="chartbox"><canvas id="detail-chart" aria-label="Training and validation metrics"></canvas></div>${hist.length ? `<div class="tablewrap"><table><thead><tr><th>Epoch</th><th class="num">Train loss</th><th class="num">Train acc</th><th class="num">Val loss</th><th class="num">Val acc</th><th class="num">Seconds</th></tr></thead><tbody>${hist.map((h) => `<tr><td>${h.epoch}</td><td class="num">${Number(h.train_loss).toFixed(4)}</td><td class="num">${pct(h.train_acc)}</td><td class="num">${Number(h.val_loss).toFixed(4)}</td><td class="num">${pct(h.val_acc)}</td><td class="num">${Math.round(h.seconds)}</td></tr>`).join("")}</tbody></table></div>` : ""}${r.status === "completed" ? evaluationHTML(res, r.id) + reviewPanel(r) : ""}<h3 class="sectiontitle">Run log</h3><pre class="logs">${esc((r.log || []).join("\n") || "No log messages yet.")}</pre></div></section>`;
+        }<h3 class="sectiontitle" style="margin-top:20px">Training history</h3><div class="chartbox"><canvas id="detail-chart" aria-label="Training and validation metrics"></canvas></div>${hist.length ? `<div class="tablewrap"><table><thead><tr><th>Epoch</th><th class="num">Train loss</th><th class="num">Train acc</th><th class="num">Val loss</th><th class="num">Val acc</th><th class="num">Val F1</th><th class="num">Seconds</th></tr></thead><tbody>${hist.map((h) => `<tr><td>${h.epoch}</td><td class="num">${Number(h.train_loss).toFixed(4)}</td><td class="num">${pct(h.train_acc)}</td><td class="num">${Number(h.val_loss).toFixed(4)}</td><td class="num">${pct(h.val_acc)}</td><td class="num">${pct(h.val_f1)}</td><td class="num">${Math.round(h.seconds)}</td></tr>`).join("")}</tbody></table></div>` : ""}${r.status === "completed" ? evaluationHTML(res, r.id) + reviewPanel(r) : ""}<h3 class="sectiontitle">Run log</h3><pre class="logs">${esc((r.log || []).join("\n") || "No log messages yet.")}</pre></div></section>`;
         const canvas = $("#detail-chart");
         if (canvas && window.Chart) {
           if (chart) chart.destroy();
@@ -2436,6 +2625,13 @@
                   yAxisID: "acc",
                   tension: 0.25,
                 },
+                ...(hist.some(h => h.val_f1 != null) ? [{
+                  label: "Validation macro F1",
+                  data: hist.map(h => h.val_f1),
+                  borderColor: chartPalette[3].stroke,
+                  backgroundColor: chartPalette[3].fill,
+                  pointStyle: "rect", borderWidth: 2, pointRadius: 4, yAxisID: "acc",
+                }] : []),
               ],
             },
             options: {
@@ -2628,7 +2824,12 @@
           mlp_hidden: "Hidden layers",
           mlp_activation: "Activation",
           mlp_dropout: "Dropout",
-          adapter_dim: "Adapter dimension",
+          patch_mode: "Patch extraction", grid_rows: "Rows", grid_cols: "Columns",
+          adapter_type: "Adapter", adapter_dim: "Adapter dimension", adapter_hidden: "Adapter hidden width",
+          adapter_activation: "Adapter activation", adapter_dropout: "Adapter dropout",
+          mil_k: "K per tail", attention_dim: "Attention width", attention_heads: "Attention heads",
+          bag_loss_weight: "Bag loss weight", chowder_hidden: "Scoring MLP",
+          selection_metric: "Selection criterion", scheduler: "Schedule", loss: "Loss",
           device: "Requested device",
           num_workers: "Data loader workers",
         };
@@ -2774,6 +2975,7 @@
 
         for (const [title, key, multiplier, axis] of [
           ["Validation accuracy", "val_acc", 100, percentAxis],
+          ["Validation macro F1", "val_f1", 100, percentAxis],
           ["Validation loss", "val_loss", 1, { beginAtZero: true }],
         ]) {
           const datasets = series.flatMap(
@@ -2829,7 +3031,7 @@
 
       init().catch((e) => {
         $("#page").innerHTML =
-          `<div class="notice error">Could not load the DeepRig workspace: ${esc(e.message)}</div>`;
+          `<div class="notice error">Could not load the DeepRig dashboard: ${esc(e.message)}</div>`;
       });
     </script>
   </body>

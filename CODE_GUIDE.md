@@ -24,7 +24,8 @@ License and attribution documents are retained.
 | `deeprig/app/main.py` | Defines the FastAPI application and HTTP routes. Handles ZIP uploads and server dataset paths, validates run options, starts jobs, returns run history, streams updates, exports CSV, handles reviews and job controls, downloads checkpoints, and performs image prediction. Serves the dashboard HTML. |
 | `deeprig/app/db.py` | Creates and upgrades the local SQLite experiments table. `create`, `update`, `get`, and `list_all` persist and retrieve runs. Configuration, history, results, and logs are JSON stored in text columns. List responses summarize larger result records. |
 | `deeprig/app/worker.py` | Owns the single background training thread and in-memory queue. `submit` enqueues IDs; `control` handles pause/resume/cancel; `_run` executes the pipeline and records its events; `start` initializes storage and starts the loop. Restart recovery marks interrupted runs as failed. A paused active run still occupies this worker. |
-| `deeprig/app/pipeline.py` | Defines run settings in `Config`. Finds class folders, checks readable images and minimum class counts, accepts explicit train/val/test directories or creates stratified splits. Builds image transforms, loaders, optimizer, and learning-rate scheduler. Trains epochs, saves the best validation model, computes test accuracy/precision/recall/F1/confusion matrix, and writes artifacts. |
+| `deeprig/app/configuration.py` | Defines `Config`, checks compatible settings and supplies the same model options to training and prediction. |
+| `deeprig/app/pipeline.py` | Finds class folders, checks readable images and minimum class counts, accepts explicit train/val/test directories or creates stratified splits. Builds image transforms, loaders, optimizer, and learning-rate scheduler. Trains epochs, saves the best validation model, computes test accuracy/precision/recall/F1/confusion matrix, and writes artifacts. |
 | `deeprig/app/models.py` | Registers 11 backbones and resolves torchvision weights. Replaces or strips classifier heads, including ViT's named `heads.head`. Builds frozen-encoder adapters or full fine-tuning models and optional feature classifiers. ViT uses pinned ImageNet V1 weights, requires 224-pixel inputs, and accepts preprocessed tiles for all six MIL options. Includes the MPS pooling compatibility implementation. |
 | `deeprig/app/hardware.py` | Detects CPU, CUDA, and MPS availability. Resolves the requested execution device and gathers CPU/RAM, Apple GPU, and optional NVIDIA/NVML telemetry. |
 | `deeprig/app/tracking.py` | Wraps optional MLflow logging. `MLflowRun` records parameters, metrics, tags, and files; `NullRun` lets training proceed when tracking is unavailable. Tracking failures are currently suppressed, so completed training does not prove MLflow recorded everything. |
@@ -44,8 +45,8 @@ License and attribution documents are retained.
 ### The important model classes
 
 - `ModelSpec` describes a model catalog entry.
-- `AdaptedClassifier` freezes the encoder and trains a projection and classification head.
-- `FeatureClassifier` applies the configured MLP and feature gate or pools four patch embeddings. CNN MIL splits resized image tensors. ViT MIL consumes tiles cut before resizing.
+- `AdaptedClassifier` combines an independently frozen or trainable encoder with a selected adapter and classification head.
+- `FeatureClassifier` applies the configured MLP and feature gate or pools a configurable number of tiles. Grid mode cuts the original image before resizing each tile. Legacy checkpoints retain their original transform.
 - `MpsAdaptiveAvgPool2d` provides compatible pooling behavior for VGG on MPS.
 - `build_model` selects and combines the backbone, training strategy, and classifier.
 
