@@ -44,8 +44,8 @@ License and attribution documents are retained.
 ### The important model classes
 
 - `ModelSpec` describes a model catalog entry.
-- `AdaptedClassifier` freezes the encoder and trains a projection and classification head.
-- `FeatureClassifier` applies the configured MLP and feature gate or pools four patch embeddings. CNN MIL splits resized image tensors. ViT MIL consumes tiles cut before resizing.
+- `AdaptedClassifier` combines an independently frozen or trainable encoder with a selected adapter and classification head.
+- `FeatureClassifier` applies the configured MLP and feature gate or pools a configurable number of tiles. Grid mode cuts the original image before resizing each tile. Legacy checkpoints retain their original transform.
 - `MpsAdaptiveAvgPool2d` provides compatible pooling behavior for VGG on MPS.
 - `build_model` selects and combines the backbone, training strategy, and classifier.
 

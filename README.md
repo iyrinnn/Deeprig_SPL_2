@@ -31,9 +31,19 @@ and PyTorch build; see the [PyTorch install selector](https://pytorch.org/get-st
 
 ## Create an experiment
 
-Open the dashboard and choose **New run**. The connected workflow has five steps:
-**Dataset → Model → Classifier → Training → Results**. Click a node to edit it,
-then choose **Execute workflow** to open live progress and the final results.
+From this checkout on Windows, start the dashboard with the isolated environment.
+
+```powershell
+$env:TORCH_HOME = Join-Path (Get-Location) 'data/torch'
+.\.venv\Scripts\python.exe -m uvicorn deeprig.app.main:app --host 127.0.0.1 --port 8787
+```
+
+Open [the local dashboard](http://127.0.0.1:8787/) and choose **New run**.
+The six steps are **Dataset → Patches → Backbone → Classifier → Training → Evaluation**.
+New dashboard runs bypass the feature adapter and pass native-width features to the classifier.
+Use **Analyze dataset** to preview the splits before submitting. Choose **Execute workflow**
+to train, load the selected checkpoint and evaluate it on the test split. Each checkout
+stores its own runs in `deeprig/data`. This version has no accounts or workspaces.
 
 The dataset dropdown reuses sources from the latest 500 experiments, including
 CSV column and image-directory settings. **Add a new dataset** accepts a ZIP or
@@ -42,7 +52,7 @@ remain available on the server. These entries are experiment history, not an
 independent dataset registry or a guarantee that a dataset is valid.
 
 ViT-B/16 supports mean pooling, basic attention pooling, ABMIL, CLAM, CHOWDER and
-ABMILX with four 224-pixel tiles per image.
+ABMILX. Each ViT tile uses a 224-pixel square input. Choose the grid dimensions independently.
 This workflow has a fixed sequence of selectable steps. TPFPM is not implemented.
 
 ## Compare runs

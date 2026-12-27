@@ -2,12 +2,11 @@ import queue
 import threading
 import time
 import traceback
-
-from . import db
-from .pipeline import Config, run_pipeline, PipelineError, Cancelled
-from .models import ConfigError
-from . import tracking
 from pathlib import Path
+
+from . import db, tracking
+from .models import ConfigError
+from .pipeline import Cancelled, Config, PipelineError, run_pipeline
 
 RUNS_DIR = Path(__file__).resolve().parent.parent / "data" / "runs"
 _q: "queue.Queue[str]" = queue.Queue()
@@ -92,6 +91,7 @@ def _run(exp_id: str):
                     "train_accuracy": rec["train_acc"],
                     "validation_loss": rec["val_loss"],
                     "validation_accuracy": rec["val_acc"],
+                    "validation_macro_f1": rec["val_f1"],
                 },
                 step=rec["epoch"],
             )

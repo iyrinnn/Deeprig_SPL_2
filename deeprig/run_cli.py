@@ -1,12 +1,14 @@
 import argparse
-import json
 from dataclasses import fields
 from pathlib import Path
 
+from app.models import ConfigError
 from app.pipeline import Config, PipelineError, run_pipeline
 
 p = argparse.ArgumentParser()
-p.add_argument("--dataset", required=True, help="image dataset folder or local CSV image manifest")
+p.add_argument(
+    "--dataset", required=True, help="image dataset folder or local CSV image manifest"
+)
 p.add_argument("--model", required=True)
 p.add_argument("--out", default="data/runs/cli")
 for f in fields(Config):
@@ -40,9 +42,10 @@ def emit(event, **d):
 
 try:
     r = run_pipeline(a.dataset, cfg, a.out, emit)
-except PipelineError as e:
+except (PipelineError, ConfigError) as e:
     raise SystemExit(f"\nFailed: {e}")
 
+print("Selected checkpoint", r["selection"])
 t = r["test"]
 print(
     f"\nTest accuracy {t['accuracy']:.3f} | precision {t['precision']:.3f} | "

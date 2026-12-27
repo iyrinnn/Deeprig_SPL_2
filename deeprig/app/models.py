@@ -209,6 +209,12 @@ class AdaptedClassifier(nn.Module):
         num_classes: int,
         adapter_dim: int | None = 512,
         bias=True,
+        *,
+        frozen=True,
+        kind="legacy",
+        hidden=256,
+        activation="relu",
+        dropout=0.2,
     ):
         super().__init__()
         self.backbone = backbone
@@ -225,16 +231,15 @@ class AdaptedClassifier(nn.Module):
         self.classifier = nn.Linear(in_features, num_classes, bias=bias)
         self.backbone.eval()
 
-    def train(self, mode: bool = True):
+    def train(self, mode=True):
         super().train(mode)
-        self.backbone.eval()
+        if self.frozen:
+            self.backbone.eval()
         return self
 
     def forward(self, images):
-        with torch.no_grad():
-            features = self.backbone(images)
-        if features.ndim > 2:
-            features = torch.flatten(features, start_dim=1)
+        with torch.set_grad_enabled(torch.is_grad_enabled() and not self.frozen):
+            features = self.backbone(images).flatten(1)
         return self.classifier(self.adapter(features))
 
 
@@ -299,12 +304,19 @@ class FeatureClassifier(nn.Module):
         dropout,
         activation,
         bias,
-        prepared_tiles=False,
+        tile_shape=None,
+        legacy_split=False,
+        attention_dim=64,
+        mil_k=1,
+        bag_loss_weight=0.7,
+        attention_heads=8,
+        chowder_hidden=(200, 100),
     ):
         super().__init__()
         self.encoder = encoder
         self.kind = kind
-        self.prepared_tiles = prepared_tiles
+        self.tile_shape = tile_shape
+        self.legacy_split = legacy_split
         layers = []
         for width in widths:
             layers.extend(
@@ -318,17 +330,23 @@ class FeatureClassifier(nn.Module):
         self.mlp = nn.Sequential(*layers)
         self.mil_head = None
         if kind == "mil_clam":
-            self.mil_head = ClamHead(features, classes, bias=bias)
+            self.mil_head = ClamHead(
+                features, classes, bias, mil_k, attention_dim, bag_loss_weight
+            )
         elif kind == "mil_chowder":
-            self.mil_head = ChowderHead(features, classes, dropout, bias=bias)
+            self.mil_head = ChowderHead(
+                features, classes, dropout, bias, mil_k, chowder_hidden
+            )
         elif kind == "mil_abmilx":
-            self.mil_head = AbmilxHead(features, classes, bias=bias)
+            self.mil_head = AbmilxHead(features, classes, bias, attention_heads)
         elif kind == "mil_attention":
             self.attention = nn.Sequential(
-                nn.Linear(features, 64), nn.Tanh(), nn.Linear(64, 1)
+                nn.Linear(features, attention_dim),
+                nn.Tanh(),
+                nn.Linear(attention_dim, 1),
             )
         elif kind == "mil_abmil":
-            self.attention = GatedAttentionPool(features)
+            self.attention = GatedAttentionPool(features, attention_dim)
         elif kind == "attention_mlp":
             self.gate = nn.Sequential(nn.Linear(features, features), nn.Sigmoid())
         if self.mil_head is None:
@@ -336,13 +354,15 @@ class FeatureClassifier(nn.Module):
 
     def forward(self, images, instance_labels=None):
         batch = images.size(0)
-        if self.prepared_tiles:
-            if images.ndim != 5 or images.shape[1:] != (4, 3, 224, 224):
-                raise ConfigError(
-                    "ViT MIL expects four preprocessed RGB tiles of 224 × 224 per image."
-                )
+        tiles = 1
+        if self.tile_shape:
+            if tuple(images.shape[1:]) != self.tile_shape:
+                raise ConfigError(f"Expected per-image tile shape {self.tile_shape}.")
+            tiles = images.size(1)
             images = images.flatten(0, 1)
-        elif self.kind.startswith("mil_"):
+        elif self.legacy_split:
+            # Original CNN checkpoints split an already resized image.
+            tiles = 4
             _, channels, height, width = images.shape
             padded = images
             if width % 2 or height % 2:
@@ -353,7 +373,7 @@ class FeatureClassifier(nn.Module):
             patches = padded.reshape(batch, channels, 2, h, 2, w).permute(
                 0, 2, 4, 1, 3, 5
             )
-            images = patches.reshape(batch * 4, channels, h, w)
+            images = patches.reshape(batch * tiles, channels, h, w)
             if min(h, w) < 32:
                 images = nn.functional.interpolate(
                     images,
@@ -361,9 +381,12 @@ class FeatureClassifier(nn.Module):
                     mode="bilinear",
                     align_corners=False,
                 )
-        features = self.mlp(self.encoder(images))
+        features = self.encoder(images)
+        if tiles > 1 and not self.kind.startswith("mil_"):
+            features = features.reshape(batch, tiles, -1).mean(dim=1)
+        features = self.mlp(features)
         if self.kind.startswith("mil_"):
-            instances = features.reshape(batch, 4, -1)
+            instances = features.reshape(batch, tiles, -1)
             if isinstance(self.mil_head, ClamHead):
                 return self.mil_head(instances, instance_labels)
             if self.mil_head is not None:
@@ -402,7 +425,7 @@ def build_model(
         raise ConfigError(
             f"Unknown model '{name}'. Choose one of: {', '.join(SUPPORTED)}"
         )
-    validate_model_options(name, classifier=classifier)
+    validate_model_options(name, image_size, classifier)
     spec = REGISTRY[name]
     ctor = getattr(tvm, spec.torchvision_name)
     weights = get_weights(name, pretrained)
@@ -417,6 +440,10 @@ def build_model(
             raise ConfigError(
                 "Could not load ViT_B_16_Weights.IMAGENET1K_V1. Check the weight cache/network "
                 "or explicitly disable pretrained weights to train from scratch."
+            ) from e
+        if training_mode == "frozen" or adapter_type != "auto":
+            raise ConfigError(
+                f"Could not load pretrained weights for {spec.name}."
             ) from e
         log(
             f"Pretrained weights unavailable ({type(e).__name__}); continuing with random initialization."
@@ -436,17 +463,23 @@ def build_model(
     elif training_mode == "adapter" and (weights is not None or force_adapter):
         in_features = strip_classifier(model)
         model = AdaptedClassifier(
-            model, in_features, num_classes, adapter_dim, bias=classifier_bias
+            model,
+            in_features,
+            num_classes,
+            adapter_dim,
+            bias=classifier_bias,
+            frozen=mode != "finetune",
+            kind=kind,
+            hidden=adapter_hidden,
+            activation=adapter_activation,
+            dropout=adapter_dropout,
         )
-        mode = "adapter"
-    else:
-        replace_classifier(model, num_classes, bias=classifier_bias)
-        mode = "finetune"
-        if training_mode == "adapter":
-            log(
-                "Adapter mode requires pretrained weights; using full fine-tuning for this run."
-            )
-    if classifier != "linear":
+    legacy_mil = patch_mode == "auto" and classifier.startswith("mil_")
+    tile_shape = None
+    if patch_mode == "grid" or (legacy_mil and name == "vit_b_16"):
+        count = grid_rows * grid_cols if patch_mode == "grid" else 4
+        tile_shape = (count, 3, image_size, image_size)
+    if classifier != "linear" or tile_shape:
         features = strip_classifier(model)
         model = FeatureClassifier(
             model,
@@ -457,6 +490,12 @@ def build_model(
             mlp_dropout,
             mlp_activation,
             classifier_bias,
-            prepared_tiles=name == "vit_b_16" and classifier in VIT_MIL_CLASSIFIERS,
+            tile_shape=tile_shape,
+            legacy_split=legacy_mil and name != "vit_b_16",
+            attention_dim=attention_dim,
+            mil_k=mil_k,
+            bag_loss_weight=bag_loss_weight,
+            attention_heads=attention_heads,
+            chowder_hidden=chowder_hidden,
         )
     return model, weights, mode

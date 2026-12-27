@@ -5,33 +5,27 @@ import shutil
 import time
 import uuid
 import zipfile
-from io import BytesIO, StringIO
 from dataclasses import asdict
+from io import BytesIO, StringIO
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile, Query
-from fastapi.responses import FileResponse, StreamingResponse, Response
+import torch
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
-import torch
-from torchvision import transforms
 
-from . import db, worker
+from . import db, tracking, worker
+from .hardware import gpu_snapshot, hardware_snapshot, resolve_device
 from .models import (
     SUPPORTED,
-    catalog,
-    build_model,
-    get_weights,
-    classifier_widths,
-    ConfigError,
     VIT_MIL_CLASSIFIERS,
     validate_model_options,
     validate_training_strategy,
 )
-from .pipeline import Config, make_transforms
-from .hardware import gpu_snapshot, hardware_snapshot, resolve_device
-from . import tracking
+from .pipeline import Config, PipelineError, inspect_dataset, make_transforms
 
 ROOT = Path(__file__).resolve().parent.parent
 UPLOADS = ROOT / "data" / "uploads"
@@ -84,11 +78,8 @@ def tracking_status():
     return tracking.status()
 
 
-@app.post("/api/experiments")
-async def create_experiment(
+def experiment_config(
     model: str = Form(...),
-    dataset: Optional[UploadFile] = File(None),
-    dataset_path: Optional[str] = Form(None),
     epochs: Optional[int] = Form(None),
     batch_size: Optional[int] = Form(None),
     lr: Optional[float] = Form(None),
@@ -112,6 +103,21 @@ async def create_experiment(
     label_column: str = Form(""),
     split_column: str = Form(""),
     image_root: str = Form(""),
+    patch_mode: str = Form("auto"),
+    grid_rows: int = Form(2),
+    grid_cols: int = Form(2),
+    adapter_type: str = Form("auto"),
+    adapter_hidden: int = Form(256),
+    adapter_activation: str = Form("relu"),
+    adapter_dropout: float = Form(0.2),
+    attention_dim: int = Form(64),
+    attention_heads: int = Form(8),
+    bag_loss_weight: float = Form(0.7),
+    mil_k: int = Form(1),
+    chowder_hidden: str = Form("200,100"),
+    loss: str = Form("cross_entropy"),
+    scheduler: str = Form("cosine"),
+    selection_metric: str = Form("val_acc"),
 ):
     if model.lower() not in SUPPORTED:
         raise HTTPException(
@@ -164,6 +170,21 @@ async def create_experiment(
         raise HTTPException(400, "Provide a dataset: upload a .zip or give a folder or image manifest CSV path.")
 
     overrides = dict(
+        patch_mode=patch_mode,
+        grid_rows=grid_rows,
+        grid_cols=grid_cols,
+        adapter_type=adapter_type,
+        adapter_hidden=adapter_hidden,
+        adapter_activation=adapter_activation,
+        adapter_dropout=adapter_dropout,
+        attention_dim=attention_dim,
+        attention_heads=attention_heads,
+        bag_loss_weight=bag_loss_weight,
+        mil_k=mil_k,
+        chowder_hidden=chowder_hidden,
+        loss=loss,
+        scheduler=scheduler,
+        selection_metric=selection_metric,
         image_column=image_column,
         label_column=label_column,
         split_column=split_column,
@@ -191,6 +212,79 @@ async def create_experiment(
     cfg = Config(
         model=model.lower(), **{k: v for k, v in overrides.items() if v is not None}
     )
+    try:
+        resolve_device(device)
+        classifier_widths(classifier, mlp_hidden, mlp_dropout, mlp_activation)
+        cfg.validate()
+    except (ValueError, ConfigError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return cfg
+
+
+def resolve_dataset(dataset, dataset_path, dest):
+    if dataset is not None and dataset.filename:
+        if not dataset.filename.lower().endswith(".zip"):
+            raise HTTPException(
+                400, "Upload the dataset as a .zip file (one folder per class)."
+            )
+        dest.mkdir(parents=True, exist_ok=True)
+        zpath = dest / "upload.zip"
+        with open(zpath, "wb") as f:
+            shutil.copyfileobj(dataset.file, f)
+        try:
+            with zipfile.ZipFile(zpath) as zf:
+                _safe_extract(zf, dest / "data")
+        except zipfile.BadZipFile:
+            raise HTTPException(400, "That file is not a valid zip archive.")
+        zpath.unlink()
+        dataset_dir, dataset_name = str(dest / "data"), dataset.filename
+    elif dataset_path:
+        source = Path(dataset_path).expanduser().resolve()
+        if not (
+            source.is_dir() or (source.is_file() and source.suffix.lower() == ".csv")
+        ):
+            raise HTTPException(
+                400,
+                f"Expected a dataset folder or image manifest CSV on the server: {dataset_path}",
+            )
+        dataset_dir, dataset_name = str(source), source.name
+    else:
+        raise HTTPException(
+            400,
+            "Provide a dataset: upload a .zip or give a folder or image manifest CSV path.",
+        )
+
+    return dataset_dir, dataset_name
+
+
+@app.post("/api/datasets/analyze")
+def analyze_dataset(
+    cfg: Config = Depends(experiment_config),
+    dataset: Optional[UploadFile] = File(None),
+    dataset_path: Optional[str] = Form(None),
+):
+    with TemporaryDirectory() as tmp:
+        path, _ = resolve_dataset(dataset, dataset_path, Path(tmp) / "preview")
+        try:
+            return inspect_dataset(path, cfg)
+        except (
+            PipelineError,
+            ConfigError,
+            OSError,
+            ValueError,
+            zipfile.BadZipFile,
+        ) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/experiments")
+def create_experiment(
+    cfg: Config = Depends(experiment_config),
+    dataset: Optional[UploadFile] = File(None),
+    dataset_path: Optional[str] = Form(None),
+):
+    exp_id = uuid.uuid4().hex[:10]
+    dataset_dir, dataset_name = resolve_dataset(dataset, dataset_path, UPLOADS / exp_id)
     db.create(
         id=exp_id,
         model=cfg.model,
@@ -290,6 +384,14 @@ def export_experiment(exp_id: str):
             "precision",
             "recall",
             "macro_f1",
+            "patch_mode",
+            "tiles_per_image",
+            "training_mode",
+            "adapter_type",
+            "adapter_dim",
+            "selection_metric",
+            "selected_epoch",
+            "validation_score",
             "duration_seconds",
             "review_decision",
             "review_comment",
@@ -313,6 +415,14 @@ def export_experiment(exp_id: str):
             test.get("precision"),
             test.get("recall"),
             test.get("f1"),
+            row["config"].get("patch_mode"),
+            (result.get("analysis") or {}).get("tiles_per_image"),
+            result.get("actual_training_mode"),
+            row["config"].get("adapter_type"),
+            row["config"].get("adapter_dim"),
+            (result.get("selection") or {}).get("metric"),
+            (result.get("selection") or {}).get("epoch"),
+            (result.get("selection") or {}).get("score"),
             result.get("total_seconds"),
             row.get("review_decision"),
             row.get("review_comment"),
