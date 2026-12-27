@@ -1068,8 +1068,11 @@
               <label for="training_mode">Training strategy</label
               ><select id="training_mode" name="training_mode">
                 <option value="adapter">Frozen backbone + 512-D adapter</option>
+                <option value="frozen_head">Frozen Backbone + Trainable Head</option>
+                <option value="linear_probe">Linear probing · frozen backbone, no adapter</option>
                 <option value="finetune">Fine-tune full backbone</option>
               </select>
+              <span id="frozen-head-hint" class="hint" hidden>Only the selected head learns. The pretrained backbone stays fixed and no adapter is added.</span>
             </div>
             <fieldset
               class="wide"
@@ -1304,6 +1307,13 @@
               ? `${Math.round(v)}s`
               : `${(v / 60).toFixed(1)} min`;
       const showBenchmark = false;
+      const trainingMode = (mode) =>
+        ({
+          adapter: "Frozen backbone + adapter",
+          frozen_head: "Frozen Backbone + Trainable Head",
+          linear_probe: "Linear probing",
+          finetune: "Full fine-tuning",
+        })[mode] ?? mode;
       let vitMilClassifiers = new Set();
       let models = [],
         defaults = {},
@@ -1326,6 +1336,11 @@
         return d;
       }
       async function init() {
+        // Relative API requests need the FastAPI origin when opened from disk.
+        if (location.protocol === "file:") {
+          location.replace("http://127.0.0.1:8000/" + location.search + location.hash);
+          return;
+        }
         const [catalog, runRows, system, track] = await Promise.all([
           api("/api/models"),
           api("/api/experiments"),
@@ -1590,7 +1605,6 @@
         image_size: 64,
         optimizer: "adamw",
         lr: 0.0003,
-        adapter_dim: 512,
       };
 
       function renderBenchmark() {
@@ -1601,7 +1615,7 @@
             "Compare ImageNet pretrained models on 8,000 training images, 2,000 validation images, and 10,000 held-out test images.",
           ) +
           `<section class="card">
-      <div class="cardhead"><h2>Adapter vs. full fine-tuning</h2><span id="benchmark-status"></span></div>
+      <div class="cardhead"><h2>Linear probing, adapter and full fine-tuning</h2><span id="benchmark-status"></span></div>
       <div class="tablewrap"><table>
         <thead>
           <tr><th rowspan="2" scope="col">Model</th><th colspan="3" scope="colgroup">Adapter</th>
@@ -1611,7 +1625,7 @@
         </thead>
         <tbody id="benchmark-rows"></tbody>
       </table></div>
-      <div class="cardbody subtle">Five epochs · 64 × 64 inputs · batch 64 · AdamW with cosine decay.
+      <div class="cardbody subtle">Linear classifier · five epochs · 64 × 64 inputs · batch 64 · AdamW with cosine decay.
         Epoch time sums training and validation across five epochs and excludes final test evaluation.</div>
     </section>`;
         refreshBenchmark();
@@ -1647,6 +1661,10 @@
         const candidates = rows.filter(
           (run) =>
             run.dataset_name === "cifar10_benchmark_8k" &&
+            (run.config?.classifier ?? "linear") === "linear" &&
+            (run.config?.classifier_bias ?? true) &&
+            !run.config?.k_folds &&
+            (run.config?.training_mode !== "adapter" || run.config.adapter_dim === 512) &&
             Object.entries(benchmarkConfig).every(
               ([key, value]) => run.config?.[key] === value,
             ),
@@ -1660,20 +1678,26 @@
             ? run.test?.accuracy
             : null;
         let completed = 0;
-        const html = models
+        const eligible = models.filter((m) => m.key !== "vit_b_16");
+        const html = eligible
           .map((model) => {
-            const adapter = pick(model.key, "adapter"),
+            const probe = pick(model.key, "linear_probe"),
+              adapter = pick(model.key, "adapter"),
               full = pick(model.key, "finetune");
-            const adapterAccuracy = accuracy(adapter, "adapter"),
+            const probeAccuracy = accuracy(probe, "linear_probe"),
+              adapterAccuracy = accuracy(adapter, "adapter"),
               fullAccuracy = accuracy(full, "finetune");
-            const gain =
-              fullAccuracy == null || adapterAccuracy == null
-                ? null
-                : (fullAccuracy - adapterAccuracy) * 100;
-            completed +=
-              Number(adapterAccuracy != null) + Number(fullAccuracy != null);
-            return `<tr><th scope="row">${esc(model.name)}</th>${benchmarkCells(adapter, "adapter")}
-      ${benchmarkCells(full, "finetune")}<td class="num">${gain == null ? "—" : `${gain >= 0 ? "+" : ""}${gain.toFixed(2)} pp`}</td></tr>`;
+            const difference = (a, b) =>
+              a == null || b == null ? "—" : `${a >= b ? "+" : ""}${((a - b) * 100).toFixed(2)} pp`;
+            completed += [probeAccuracy, adapterAccuracy, fullAccuracy].filter(
+              (value) => value != null,
+            ).length;
+            return `<tr><th scope="row">${esc(model.name)}</th>
+              ${benchmarkCells(probe, "linear_probe")}
+              ${benchmarkCells(adapter, "adapter")}
+              ${benchmarkCells(full, "finetune")}
+              <td class="num">${difference(adapterAccuracy, probeAccuracy)}</td>
+              <td class="num">${difference(fullAccuracy, adapterAccuracy)}</td></tr>`;
           })
           .join("");
         const body = $("#benchmark-rows");
@@ -1682,7 +1706,7 @@
           body.dataset.lastHtml = html;
         }
         $("#benchmark-status").textContent =
-          `${completed} of ${models.length * 2} runs completed`;
+          `${completed} of ${eligible.length * 3} runs completed`;
       }
       function renderHome() {
         const recent = rows.slice(0, 8);
@@ -1788,7 +1812,7 @@
           head(
             "Registry",
             "Model catalog",
-            "Predefined torchvision image-classification backbones, with consistent DeepRig adapter and fine-tuning strategies.",
+            "Predefined torchvision image-classification backbones, with linear probing, adapter training and full fine-tuning.",
             '<button class="btn primary" onclick="openNewRun()">＋ New run</button>',
           ) + `<div class="model-grid">${models.map(modelCard).join("")}</div>`;
       }
@@ -1971,9 +1995,10 @@
       }
       function selectWorkflowDataset() {
         $("#newerr").classList.add("hidden");
-        const item = workflowDatasets[Number($("#dataset-choice").value)];
-        const existing = $("#dataset-choice").value !== "new" && !!item;
-        $("#workflow-import").classList.toggle("hidden", existing);
+        const choice = $("#dataset-choice").value;
+        const item = workflowDatasets[choice];
+        const existing = !!item;
+        $("#workflow-import").classList.toggle("hidden", choice !== "new");
         $("#dataset").value = "";
         $("#dataset_path").value = existing ? item.dataset_dir : "";
         csvFields.forEach(
@@ -1988,7 +2013,11 @@
       function updateWorkflow() {
         const random = $("#pretrained").value === "false";
         $("#training_mode option[value='adapter']").disabled = random;
+        $("#training_mode option[value='linear_probe']").disabled = random;
+        $("#training_mode option[value='frozen_head']").disabled = random;
         if (random) $("#training_mode").value = "finetune";
+        $("#frozen-head-hint").hidden = $("#training_mode").value !== "frozen_head";
+        const probing = $("#training_mode").value === "linear_probe";
         const vit = $("#model").value === "vit_b_16";
         [...$("#image_size").options].forEach(
           (option) => (option.disabled = vit && option.value !== "224"),
@@ -1997,14 +2026,14 @@
         [...$("#classifier").options].forEach(
           (option) =>
             (option.disabled =
-              vit &&
-              option.value.startsWith("mil_") &&
-              !vitMilClassifiers.has(option.value)),
+              (probing && option.value !== "linear") ||
+              (vit && option.value.startsWith("mil_") &&
+                !vitMilClassifiers.has(option.value))),
         );
         if ($("#classifier").selectedOptions[0]?.disabled)
           $("#classifier").value = "linear";
         updateHeadFields();
-        const selected = workflowDatasets[Number($("#dataset-choice").value)];
+        const selected = workflowDatasets[$("#dataset-choice").value];
         const dataset =
           $("#dataset-choice").value === "new"
             ? $("#dataset").files[0]?.name ||
@@ -2039,6 +2068,8 @@
         if (model) $("#model").value = model;
         selectWorkflowStep(0);
         const choice = $("#dataset-choice");
+        choice.innerHTML = '<option value="">Loading datasets…</option>';
+        selectWorkflowDataset();
         choice.disabled = true;
         $("#submitrun").disabled = true;
         try {
@@ -2051,6 +2082,7 @@
             return true;
           });
           choice.innerHTML =
+            (workflowDatasets.length ? '<option value="">Choose a dataset</option>' : "") +
             workflowDatasets
               .map(
                 (run, i) =>
@@ -2255,11 +2287,6 @@
           [...$("#classifier").options].find(
             (option) => option.value === config.classifier,
           )?.text || config.classifier;
-        const trainingMode = (mode) =>
-          ({
-            adapter: "Frozen backbone + adapter",
-            finetune: "Full fine-tuning",
-          })[mode] ?? mode;
         const formattedValues = {
           model: backbone,
           classifier,
@@ -2288,6 +2315,7 @@
         const runtime = [
           ["Device used", device ? runDeviceLabel(device) : undefined],
           ["Training mode used", trainingMode(result.actual_training_mode)],
+          ["Trainable parameters", result.trainable_parameters?.toLocaleString()],
           [
             "Initial weights",
             result.weights ??
@@ -2361,6 +2389,8 @@
           const entries = [];
           for (const [key, label] of Object.entries(labels)) {
             delete snapshot[key];
+            if (key === "adapter_dim" && (result.actual_training_mode ?? config.training_mode) !== "adapter")
+              continue;
             if (config.classifier === "linear" && key.startsWith("mlp_"))
               continue;
             entries.push([label, formattedValues[key] ?? config[key]]);
@@ -2643,7 +2673,13 @@
           device: "Requested device",
           num_workers: "Data loader workers",
         };
-        const configValue = (run, key) => run.config?.[key] ?? defaults[key];
+        const configValue = (run, key) => {
+          if (key === "adapter_dim" &&
+              (savedRuns.get(run.id).actual_training_mode ?? run.config?.training_mode) !== "adapter")
+            return "—";
+          if (key === "training_mode") return trainingMode(run.config?.[key]);
+          return run.config?.[key] ?? defaults[key];
+        };
         const changed = Object.entries(fields).filter(
           ([key]) =>
             new Set(
@@ -2665,13 +2701,14 @@
           metricRow("Macro F1", (run) => pct(run.metrics.f1)),
           metricRow("Precision", (run) => pct(run.metrics.precision)),
           metricRow("Recall", (run) => pct(run.metrics.recall)),
+          metricRow("Trainable parameters", (run) => savedRuns.get(run.id).trainable_parameters?.toLocaleString() ?? "—"),
           metricRow("Duration", (run) => secs(run.total_seconds)),
           metricRow("Device", (run) =>
             deviceLabel(savedRuns.get(run.id).device),
           ),
           metricRow(
             "Training used",
-            (run) => savedRuns.get(run.id).actual_training_mode || "—",
+            (run) => trainingMode(savedRuns.get(run.id).actual_training_mode) || "—",
           ),
         ];
         if (changed.length) {

@@ -122,3 +122,33 @@ def test_create_experiment_persists_csv_settings(tmp_path, monkeypatch):
         "image_root": str(tmp_path / "photos"),
     }
     submit.assert_called_once_with(response.json()["id"])
+
+
+def test_reuse_keeps_selected_upload_and_repairs_old_labels(tmp_path, monkeypatch):
+    uploads = tmp_path / "uploads"
+    monkeypatch.setattr(main, "UPLOADS", uploads)
+    monkeypatch.setattr(main.db, "DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr(main.worker, "submit", Mock())
+    main.db.init()
+    for run_id in ("first", "second"):
+        source = uploads / run_id / "data"
+        source.mkdir(parents=True)
+        main.db.create(id=run_id, dataset_dir=str(source), dataset_name="photos.zip")
+
+    selected = str(uploads / "first" / "data")
+    main.db.create(id="old", dataset_dir=selected, dataset_name="data")
+    main.db.init()
+    assert main.db.get("old")["dataset_name"] == "photos.zip"
+
+    client = TestClient(main.app)
+    response = client.post(
+        "/api/experiments", data={"model": "resnet18", "dataset_path": selected}
+    )
+    assert response.status_code == 200
+    saved = main.db.get(response.json()["id"])
+    assert saved["dataset_dir"] == selected
+    assert saved["dataset_name"] == "photos.zip"
+    assert {d["path"]: d["runs"] for d in client.get("/api/datasets").json()} == {
+        selected: 3,
+        str(uploads / "second" / "data"): 1,
+    }

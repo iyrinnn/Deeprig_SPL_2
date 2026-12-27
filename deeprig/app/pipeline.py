@@ -31,6 +31,7 @@ from .models import (
     build_model,
     get_weights,
     validate_model_options,
+    validate_training_strategy,
 )
 from .hardware import resolve_device
 
@@ -729,8 +730,7 @@ def run_pipeline(
         validate_model_options(cfg.model, cfg.image_size, cfg.classifier)
         if cfg.epochs < 1 or cfg.batch_size < 1 or cfg.lr <= 0 or cfg.adapter_dim < 1:
             raise PipelineError("epochs, batch_size and lr must be positive.")
-        if cfg.training_mode not in {"adapter", "finetune"}:
-            raise PipelineError("training_mode must be 'adapter' or 'finetune'.")
+        validate_training_strategy(cfg.training_mode, cfg.pretrained, cfg.classifier)
         if cfg.val_split + cfg.test_split >= 0.8:
             raise PipelineError("val_split + test_split must be below 0.8.")
         if cfg.k_folds not in range(0, 11):
@@ -793,7 +793,8 @@ def run_pipeline(
             trainable = [parameter for parameter in model.parameters() if parameter.requires_grad]
             optimizer = make_optimizer(cfg, trainable)
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=cfg.epochs)
-            emit("log", message=f"Trainable parameters: {sum(p.numel() for p in trainable):,}")
+            trainable_count = sum(p.numel() for p in trainable)
+            emit("log", message=f"Trainable parameters: {trainable_count:,}")
             emit("stage", name="train", message=f"Training fold {fold_number}/{len(folds)}")
             fold_best_acc, fold_best_state = -1.0, None
             for epoch in range(1, cfg.epochs + 1):
@@ -884,6 +885,7 @@ def run_pipeline(
             "weights": str(used_weights) if used_weights is not None else None,
             "actual_training_mode": actual_training_mode,
             "preprocessing": preprocessing,
+            "trainable_parameters": trainable_count,
             "total_seconds": time.time() - t0,
         }
         (run_dir / "result.json").write_text(json.dumps(result, indent=2))

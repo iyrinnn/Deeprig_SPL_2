@@ -2,16 +2,17 @@
 
 DeepRig is a local image classification workspace with a FastAPI REST service, a browser dashboard, a PyTorch training worker, optional MLflow tracking, and hardware telemetry.
 
-## Start the prototype
+## Start with Docker
 
-From this directory:
+From the repository root, start both apps:
 
 ```bash
-python -m pip install -r requirements.txt
-uvicorn app.main:app --reload
+docker compose up --build
 ```
 
-Open `http://127.0.0.1:8000` for the dashboard and `http://127.0.0.1:8000/docs` for the interactive REST API. The local tracking store is written under `data/mlruns/` when MLflow is installed.
+Open `http://localhost:8000` for the dashboard and
+`http://localhost:8000/docs` for the interactive REST API. Dashboard experiment
+data is stored in a persistent Docker volume.
 
 To browse the MLflow experiment UI in another terminal:
 
@@ -25,7 +26,14 @@ Then open `http://127.0.0.1:5001`. Set `MLFLOW_TRACKING_URI` to use a shared MLf
 
 The workspace exposes eleven torchvision backbones: ResNet-18, ResNet-34, ResNet-50, EfficientNet-B0, EfficientNet-B1, MobileNet-V2, MobileNet-V3 Small, MobileNet-V3 Large, VGG-16, DenseNet-121, and ViT-B/16. This consolidates the model choices in the newer CIFAR-10 benchmark and the earlier terminal prototype.
 
-Each run can use a frozen pretrained backbone with DeepRig's 512-dimensional adapter, or fine-tune the full backbone. For the existing CNNs, unavailable pretrained weights fall back to random initialization and full fine-tuning, with a log message. ViT fails clearly if requested pretrained weights cannot be loaded.
+Choose a training strategy in **New run → Model** or use the CLI flag `--training-mode`.
+
+- `frozen_head` (**Frozen Backbone + Trainable Head**) keeps pretrained features fixed in evaluation mode. No adapter is added. Only the chosen classifier, including its configured MLP and aggregation layers, learns. Supports Linear, MLP, feature attention, mean pooling, attention pooling, ABMIL, ABMILX, CLAM and CHOWDER. With Linear this is equivalent to linear probing. Missing pretrained weights stop the run.
+- `linear_probe` freezes the pretrained backbone in evaluation mode and trains only a linear classifier on its native features. It requires pretrained weights and the Linear classifier.
+- `adapter` freezes the backbone and trains a projection (512 dimensions by default), ReLU, dropout and the selected classifier.
+- `finetune` updates the backbone and classifier together.
+
+For a direct comparison, use the same pretrained weights, fixed dataset splits, preprocessing, linear classifier and training budget. The 64-pixel CIFAR-10 benchmark excludes ViT-B/16, which requires 224 pixels. If requested weights cannot load, frozen-head, linear probing and ViT runs fail. Other CNN runs can fall back to full training from random initialization. Check the recorded training mode before comparing results.
 
 ## ViT-B/16 whole-image classification
 
@@ -68,7 +76,7 @@ python -m pytest deeprig/tests/test_vit_integration.py -q -s
 ```
 
 The integration tests download the official pretrained weights on first use
-(about 330 MB), then run one CPU epoch for both adapter and full fine-tuning.
+(about 330 MB), then run one CPU epoch for adapter, frozen-head and full fine-tuning.
 They submit the HTTP experiment request and execute the real worker job
 synchronously using an isolated temporary SQLite database. Ten synthetic images
 give 6 training, 2 validation, and 2 test samples. Tests verify head updates,

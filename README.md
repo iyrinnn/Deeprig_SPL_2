@@ -2,7 +2,28 @@
 
 This is the active DeepRig project. The dashboard trains image classifiers on
 class-folder datasets, saves checkpoints, and serves predictions. It includes
-ViT-B/16 with adapter training and full fine-tuning.
+ViT-B/16 with frozen-head training, linear probing, adapter training and full fine-tuning.
+
+**Moving to another computer?** Follow [START-HERE.md](START-HERE.md) for the Docker launchers, native Python setup and a demo run. Rebuild the portable source archive with `python package_deeprig.py` in a Python environment with Pillow installed.
+
+## Run with Docker
+
+Install Docker Desktop (Windows/macOS) or Docker Engine and the Compose plugin
+(Linux), then build and start both apps from the repository root:
+
+```bash
+docker compose up --build
+```
+
+Open the dashboard at `http://localhost:8000` and Experiment Lab at
+`http://localhost:8765`. To start just one app, add its service name, for
+example `docker compose up --build deeprig`. Stop with `Ctrl+C`; run
+`docker compose down` to remove the containers. Named volumes preserve
+experiment data, Lab data, and downloaded weights between runs. To erase that
+saved data and caches, run `docker compose down -v`.
+
+The default image targets CPU. GPU training needs a host-specific Docker runtime
+and PyTorch build; see the [PyTorch install selector](https://pytorch.org/get-started/locally/).
 
 [Run the dashboard and backend tests](deeprig/README.md)
 

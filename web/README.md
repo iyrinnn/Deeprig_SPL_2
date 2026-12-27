@@ -7,22 +7,22 @@ selected with seed 42.
 
 ## Start locally
 
-From the repository root in PowerShell, with the project's Python virtual
-environment and an active Node.js installation:
+Use Docker Compose as described in the root [README](../README.md). The Lab is
+available at `http://localhost:8765`. To run just this service:
 
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-baselines.txt -r web\requirements.txt
-Push-Location web
-npm ci
-npm run build
-Pop-Location
-.\.venv\Scripts\python.exe -m uvicorn web.server:app --host 127.0.0.1 --port 8765
+```bash
+docker compose up --build experiment-lab
 ```
 
-Open [DeepRig on localhost](http://127.0.0.1:8765).
+Open [DeepRig Experiment Lab on localhost](http://localhost:8765).
 
-If CIFAR-10 is missing, run this once from the repository root before starting
-an experiment:
+For Docker, populate the Lab volume once from the repository root before running a fresh comparison.
+
+```sh
+docker compose run --rm experiment-lab python -c "from torchvision.datasets import CIFAR10; CIFAR10('data', download=True)"
+```
+
+For a native Windows installation, use the local Python environment instead.
 
 ```powershell
 .\.venv\Scripts\python.exe -c "from torchvision.datasets import CIFAR10; CIFAR10('data', download=True)"

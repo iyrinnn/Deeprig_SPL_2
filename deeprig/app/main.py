@@ -27,6 +27,7 @@ from .models import (
     ConfigError,
     VIT_MIL_CLASSIFIERS,
     validate_model_options,
+    validate_training_strategy,
 )
 from .pipeline import Config, make_transforms
 from .hardware import gpu_snapshot, hardware_snapshot, resolve_device
@@ -118,6 +119,11 @@ async def create_experiment(
         )
     try:
         resolve_device(device)
+        validate_training_strategy(
+            training_mode if training_mode is not None else Config().training_mode,
+            pretrained if pretrained is not None else Config().pretrained,
+            classifier,
+        )
         classifier_widths(classifier, mlp_hidden, mlp_dropout, mlp_activation)
         validate_model_options(
             model.lower(),
@@ -150,6 +156,10 @@ async def create_experiment(
         if not (source.is_dir() or (source.is_file() and source.suffix.lower() == ".csv")):
             raise HTTPException(400, f"Expected a dataset folder or image manifest CSV on the server: {dataset_path}")
         dataset_dir, dataset_name = str(source), source.name
+        if source.name == "data" and source.parent.parent == UPLOADS.resolve():
+            original = db.get(source.parent.name)
+            if original and original["dataset_dir"] == dataset_dir:
+                dataset_name = original["dataset_name"]
     else:
         raise HTTPException(400, "Provide a dataset: upload a .zip or give a folder or image manifest CSV path.")
 
@@ -213,11 +223,12 @@ def list_experiments(
 def list_datasets():
     grouped = {}
     for row in db.list_all(500):
-        key = row.get("dataset_name") or "Unknown dataset"
+        name = row.get("dataset_name") or "Unknown dataset"
+        key = row.get("dataset_dir") or name
         item = grouped.setdefault(
             key,
             {
-                "name": key,
+                "name": name,
                 "runs": 0,
                 "latest_run": None,
                 "path": row.get("dataset_dir"),
@@ -449,6 +460,7 @@ async def predict(exp_id: str, image: UploadFile = File(...), top_k: int = Form(
         training_mode=actual_mode,
         adapter_dim=cfg.adapter_dim,
         force_adapter=actual_mode == "adapter",
+        from_checkpoint=True,
         classifier=cfg.classifier,
         classifier_bias=cfg.classifier_bias,
         mlp_activation=cfg.mlp_activation,

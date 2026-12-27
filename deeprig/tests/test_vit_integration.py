@@ -29,6 +29,7 @@ pytestmark = pytest.mark.skipif(
         ("finetune", "linear"),
         ("adapter", "mil_mean"),
         ("adapter", "mil_attention"),
+        ("frozen_head", "mil_abmilx"),
     ],
 )
 def test_training_reload_and_predict(tmp_path, monkeypatch, training_mode, classifier):
@@ -58,7 +59,9 @@ def test_training_reload_and_predict(tmp_path, monkeypatch, training_mode, class
 
     def encoder_and_head(model, mode):
         encoder = model if classifier == "linear" else model.encoder
-        backbone = encoder.backbone if mode == "adapter" else encoder
+        backbone = encoder.backbone if mode in {"adapter", "frozen_head"} else encoder
+        if classifier == "mil_abmilx":
+            return backbone, model.mil_head.classifier
         if classifier != "linear":
             return backbone, model.output
         return backbone, encoder.classifier if mode == "adapter" else encoder.heads.head
@@ -105,6 +108,7 @@ def test_training_reload_and_predict(tmp_path, monkeypatch, training_mode, class
     assert math.isfinite(result["history"][0]["train_loss"])
 
     trained = captured.pop("model")
+    assert result["trainable_parameters"] == sum(p.numel() for p in trained.parameters() if p.requires_grad)
     backbone, head = encoder_and_head(trained, training_mode)
     if classifier == "mil_attention":
         assert not torch.equal(
@@ -140,6 +144,7 @@ def test_training_reload_and_predict(tmp_path, monkeypatch, training_mode, class
         pretrained=False,
         training_mode=training_mode,
         force_adapter=training_mode == "adapter",
+        from_checkpoint=True,
         adapter_dim=cfg.adapter_dim,
         classifier=cfg.classifier,
     )

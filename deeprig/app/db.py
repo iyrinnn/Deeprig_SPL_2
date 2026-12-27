@@ -56,6 +56,16 @@ def init():
         ):
             if name not in existing:
                 c.execute(f"ALTER TABLE experiments ADD COLUMN {name} {kind}")
+        # Older runs reused the extraction folder's name instead of the ZIP name.
+        c.execute("""
+            UPDATE experiments AS reused
+            SET dataset_name = original.dataset_name
+            FROM experiments AS original
+            WHERE reused.dataset_name = 'data'
+              AND reused.dataset_dir = original.dataset_dir
+              AND original.dataset_name LIKE '%.zip'
+              AND original.dataset_dir LIKE '%/uploads/' || original.id || '/data'
+        """)
 
 
 def _enc(k, v):
@@ -132,6 +142,7 @@ def list_all(limit=100):
         d["total_seconds"] = res.get("total_seconds")
         d["weights"] = res.get("weights")
         d["actual_training_mode"] = res.get("actual_training_mode")
+        d["trainable_parameters"] = res.get("trainable_parameters")
         d["epoch_seconds"] = (
             sum(epoch["seconds"] for epoch in history) if history else None
         )

@@ -1,0 +1,3 @@
+-r deeprig/requirements.txt
+-r web/requirements.txt
+-r requirements-baselines.txt

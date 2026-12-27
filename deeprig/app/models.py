@@ -189,23 +189,40 @@ def strip_classifier(model: nn.Module) -> int:
     )
 
 
+HEAD_ONLY_MODES = {"linear_probe", "frozen_head"}
+
+
+def validate_training_strategy(mode, pretrained, classifier):
+    if mode not in {"adapter", "finetune", *HEAD_ONLY_MODES}:
+        raise ConfigError("Choose adapter, frozen_head, linear_probe or finetune.")
+    if mode == "frozen_head" and not pretrained:
+        raise ConfigError("Frozen Backbone + Trainable Head requires pretrained weights.")
+    if mode == "linear_probe" and (not pretrained or classifier != "linear"):
+        raise ConfigError("Linear probing requires pretrained weights and a linear classifier.")
+
+
 class AdaptedClassifier(nn.Module):
     def __init__(
         self,
         backbone: nn.Module,
         in_features: int,
         num_classes: int,
-        adapter_dim: int = 512,
+        adapter_dim: int | None = 512,
         bias=True,
     ):
         super().__init__()
         self.backbone = backbone
         for parameter in self.backbone.parameters():
             parameter.requires_grad_(False)
-        self.adapter = nn.Sequential(
-            nn.Linear(in_features, adapter_dim), nn.ReLU(inplace=True), nn.Dropout(0.2)
-        )
-        self.classifier = nn.Linear(adapter_dim, num_classes, bias=bias)
+        if adapter_dim is None:
+            # Without a projection, keep the backbone's native feature width.
+            self.adapter = nn.Identity()
+        else:
+            self.adapter = nn.Sequential(
+                nn.Linear(in_features, adapter_dim), nn.ReLU(inplace=True), nn.Dropout(0.2)
+            )
+            in_features = adapter_dim
+        self.classifier = nn.Linear(in_features, num_classes, bias=bias)
         self.backbone.eval()
 
     def train(self, mode: bool = True):
@@ -376,7 +393,9 @@ def build_model(
     mlp_dropout=0.2,
     mlp_activation="relu",
     classifier_bias=True,
+    from_checkpoint=False,
 ):
+    validate_training_strategy(training_mode, pretrained or from_checkpoint, classifier)
     widths = classifier_widths(classifier, mlp_hidden, mlp_dropout, mlp_activation)
     name = name.lower().strip()
     if name not in REGISTRY:
@@ -392,6 +411,8 @@ def build_model(
     except Exception as e:
         if not pretrained:
             raise
+        if training_mode in HEAD_ONLY_MODES:
+            raise ConfigError("Could not load pretrained weights for the frozen backbone.") from e
         if name == "vit_b_16":
             raise ConfigError(
                 "Could not load ViT_B_16_Weights.IMAGENET1K_V1. Check the weight cache/network "
@@ -406,7 +427,13 @@ def build_model(
     if name == "vgg16":
         model.avgpool = MpsAdaptiveAvgPool2d(model.avgpool.output_size)
 
-    if training_mode == "adapter" and (weights is not None or force_adapter):
+    if training_mode in HEAD_ONLY_MODES:
+        in_features = strip_classifier(model)
+        model = AdaptedClassifier(
+            model, in_features, num_classes, adapter_dim=None, bias=classifier_bias
+        )
+        mode = training_mode
+    elif training_mode == "adapter" and (weights is not None or force_adapter):
         in_features = strip_classifier(model)
         model = AdaptedClassifier(
             model, in_features, num_classes, adapter_dim, bias=classifier_bias
