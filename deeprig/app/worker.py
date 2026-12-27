@@ -123,6 +123,7 @@ def _run(exp_id: str):
             stage="done",
             progress=1.0,
             result=result,
+            **({"config": result["config"]} if cfg.local_budget else {}),
             finished_at=time.time(),
         )
         mlrun.end("FINISHED")

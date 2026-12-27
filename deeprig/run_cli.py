@@ -2,7 +2,7 @@ import argparse
 from dataclasses import fields
 from pathlib import Path
 
-from app.models import ConfigError
+from app.models import ConfigError, REGISTRY, get_weights
 from app.pipeline import Config, PipelineError, run_pipeline
 
 p = argparse.ArgumentParser()
@@ -22,6 +22,8 @@ for f in fields(Config):
     else:
         p.add_argument(flag, type=f.type, default=None)
 a = p.parse_args()
+if a.image_size is None and a.model in REGISTRY:
+    a.image_size = get_weights(a.model).transforms().crop_size[0]
 
 cfg = Config(
     model=a.model,

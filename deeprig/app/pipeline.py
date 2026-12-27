@@ -11,7 +11,8 @@ import re
 import time
 import zipfile
 from collections import Counter
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from statistics import median
 from pathlib import Path
 
 import torch
@@ -474,18 +475,19 @@ class ImageListDataset(Dataset):
 def preprocessing_spec(cfg: Config, weights=None):
 
     validate_model_options(cfg.model, cfg.image_size, cfg.classifier)
-    if cfg.patch_mode == "grid":
+    if cfg.patch_mode in {"grid", "global_local"}:
+        preset = (weights or get_weights(cfg.model)).transforms()
         return {
             "version": 2,
-            "policy": "grid_letterbox",
+            "policy": "global_local" if cfg.patch_mode == "global_local" else "grid_letterbox",
             "color_mode": "RGB",
             "tile_size": cfg.image_size,
             "grid": [cfg.grid_rows, cfg.grid_cols],
-            "mean": [0.485, 0.456, 0.406],
-            "std": [0.229, 0.224, 0.225],
-            "interpolation": "bilinear",
-            "antialias": True,
-            "fill": [124, 116, 104],
+            "mean": list(preset.mean),
+            "std": list(preset.std),
+            "interpolation": preset.interpolation.value,
+            "antialias": preset.antialias,
+            "fill": [round(channel * 255) for channel in preset.mean],
         }
     if cfg.model == "vit_b_16":
         preset = (weights or get_weights(cfg.model)).transforms()
@@ -527,6 +529,7 @@ def preprocessing_spec(cfg: Config, weights=None):
 
 class GridTransform:
     def __init__(self, spec, augment=False):
+        self.global_local = spec["policy"] == "global_local"
         self.size = spec["tile_size"]
         self.rows, self.cols = spec["grid"]
         self.norm = transforms.Normalize(spec["mean"], spec["std"])
@@ -535,10 +538,21 @@ class GridTransform:
         self.fill = tuple(spec["fill"])
         self.flip = transforms.RandomHorizontalFlip() if augment else None
 
+    def _letterbox(self, patch):
+        ratio = self.size / max(patch.size)
+        w, h = (max(1, round(length * ratio)) for length in patch.size)
+        tile = TF.resize(
+            patch, [h, w], self.interpolation, antialias=self.antialias
+        )
+        canvas = Image.new("RGB", (self.size, self.size), self.fill)
+        canvas.paste(tile, ((self.size - w) // 2, (self.size - h) // 2))
+        return self.norm(TF.to_tensor(canvas))
+
     def __call__(self, image):
         image = image.convert("RGB")
         if self.flip is not None:
             image = self.flip(image)
+        tiles = [self._letterbox(image)] if self.global_local else []
         width, height = image.size
         if width < self.cols or height < self.rows:
             image = TF.pad(
@@ -549,18 +563,10 @@ class GridTransform:
             width, height = image.size
         xs = [i * width // self.cols for i in range(self.cols + 1)]
         ys = [i * height // self.rows for i in range(self.rows + 1)]
-        tiles = []
         for row in range(self.rows):
             for column in range(self.cols):
                 patch = image.crop((xs[column], ys[row], xs[column + 1], ys[row + 1]))
-                ratio = self.size / max(patch.size)
-                w, h = (max(1, round(length * ratio)) for length in patch.size)
-                tile = TF.resize(
-                    patch, [h, w], self.interpolation, antialias=self.antialias
-                )
-                canvas = Image.new("RGB", (self.size, self.size), self.fill)
-                canvas.paste(tile, ((self.size - w) // 2, (self.size - h) // 2))
-                tiles.append(self.norm(TF.to_tensor(canvas)))
+                tiles.append(self._letterbox(patch))
         return torch.stack(tiles)
 
 
@@ -569,7 +575,7 @@ def make_transforms(cfg: Config, weights=None, preprocessing=None):
     spec = (
         preprocessing if preprocessing is not None else preprocessing_spec(cfg, weights)
     )
-    grid = cfg.patch_mode == "grid"
+    grid = cfg.patch_mode in {"grid", "global_local"}
     if spec.get("version") != (2 if grid else 1) or spec.get("color_mode") != "RGB":
         raise ConfigError("Unsupported checkpoint preprocessing version or color mode.")
     vit_mil = (
@@ -577,8 +583,10 @@ def make_transforms(cfg: Config, weights=None, preprocessing=None):
         and cfg.model == "vit_b_16"
         and cfg.classifier in VIT_MIL_CLASSIFIERS
     )
-    if grid or spec.get("policy") in {"grid_letterbox", "vit_quadrant_letterbox"}:
+    if grid or spec.get("policy") in {"grid_letterbox", "vit_quadrant_letterbox", "global_local"}:
         expected = "grid_letterbox" if grid else "vit_quadrant_letterbox"
+        if cfg.patch_mode == "global_local":
+            expected = "global_local"
         if (
             not (grid or vit_mil)
             or spec.get("policy") != expected
@@ -645,6 +653,16 @@ def make_optimizer(cfg: Config, params):
     raise ConfigError(f"Unknown optimizer '{cfg.optimizer}'. Use adam, adamw or sgd.")
 
 
+def budget_grid(sizes, budget):
+    """Maximize the shorter tile side's use of a square encoder under a view limit."""
+    aspect = median(w / h for w, h in sizes)
+    # Minimize the longest source edge after normalizing source height to one.
+    # Break ties by using fewer views to avoid unnecessary encoder calls.
+    candidates = ((r, c) for r in range(1, min(32, budget) + 1)
+                  for c in range(1, min(32, budget // r) + 1) if r * c >= 2)
+    return min(candidates, key=lambda rc: (max(1 / rc[0], aspect / rc[1]), rc[0] * rc[1]))
+
+
 def analyze_splits(parts, cfg):
     train, val, test, classes, counts = parts
     if not train or not val or not test:
@@ -676,7 +694,9 @@ def analyze_splits(parts, cfg):
             sizes.append((source.shape[1], source.shape[0]))
     widths, heights = zip(*sizes)
     warnings = []
-    rows, cols = cfg.grid
+    rows, cols = budget_grid(sizes, cfg.local_budget) if cfg.local_budget else cfg.grid
+    if cfg.patch_mode == "global_local" and max(max(widths), max(heights)) <= cfg.image_size:
+        warnings.append("Sampled images fit the encoder already. Try a whole-image baseline first.")
     if min(widths) < cols or min(heights) < rows:
         warnings.append("Some sampled images need edge padding to fill this grid.")
     if max(distribution["train"]) > 2 * min(distribution["train"]):
@@ -692,7 +712,8 @@ def analyze_splits(parts, cfg):
         "width": [min(widths), max(widths)],
         "height": [min(heights), max(heights)],
         "warnings": warnings,
-        "tiles_per_image": cfg.tile_count,
+        "grid": [rows, cols],
+        "tiles_per_image": rows * cols + int(cfg.patch_mode == "global_local"),
     }
 
 
@@ -828,6 +849,9 @@ def run_pipeline(
         emit("stage", name="split", message="Splitting into train / validation / test")
         parts = load_splits(root, cfg, emit)
         analysis = analyze_splits(parts, cfg)
+        if cfg.local_budget:
+            rows, cols = analysis["grid"]
+            cfg = replace(cfg, grid_rows=rows, grid_cols=cols)
         train_items, val_items, test_items, classes, counts = parts
         for warning in analysis["warnings"]:
             emit("log", message=warning)

@@ -1104,6 +1104,16 @@
               <select id="patch_mode" name="patch_mode">
                 <option value="whole">Whole image</option>
                 <option value="grid">Dynamic grid</option>
+                <option value="global_local">Global + local · whole image and grid</option>
+              </select>
+            </div>
+            <div class="formfield" data-panel="1" data-grid>
+              <label for="local_budget">Local tile budget</label>
+              <select id="local_budget" name="local_budget">
+                <option value="0">Manual rows and columns</option>
+                <option value="4">Automatic · up to 4 tiles</option>
+                <option value="9">Automatic · up to 9 tiles</option>
+                <option value="16">Automatic · up to 16 tiles</option>
               </select>
             </div>
             <div class="formfield" data-panel="1" data-grid>
@@ -1113,6 +1123,11 @@
             <div class="formfield" data-panel="1" data-grid>
               <label for="grid_cols">Columns</label>
               <input id="grid_cols" name="grid_cols" type="number" min="1" max="32" value="2" required />
+            </div>
+            <div class="formfield wide" data-panel="1" data-grid>
+              <label for="tile_batch_size">Views per encoder pass</label>
+              <input id="tile_batch_size" name="tile_batch_size" type="number" min="1" max="1024" value="8" required />
+              <span class="hint">Limits frozen encoder and evaluation batches. Fine-tuning processes all views together.</span>
             </div>
             <div class="patch-legend wide" data-panel="1">
               <div id="grid-diagram" aria-hidden="true"></div>
@@ -2063,7 +2078,7 @@
         );
         $("#newform").addEventListener("input", (e) => {
           if (["grid_rows","grid_cols","mil_k","batch_size"].includes(e.target.id)) updateWorkflow();
-          if (e.target.closest("#workflow-panel-0") || ["val_split","test_split","seed","patch_mode","grid_rows","grid_cols"].includes(e.target.id))
+          if (e.target.closest("#workflow-panel-0") || ["val_split","test_split","seed","k_folds","patch_mode","grid_rows","grid_cols","local_budget","model","image_size"].includes(e.target.id))
             clearAnalysis();
         });
         $("#newform").addEventListener("change", updateWorkflow);
@@ -2126,7 +2141,7 @@
       function analysisForm() {
         const data = experimentForm();
         const keys = new Set(["model","dataset","dataset_path","seed","val_split","test_split",
-          "patch_mode","grid_rows","grid_cols",...csvFields]);
+          "patch_mode","grid_rows","grid_cols","local_budget","image_size","k_folds",...csvFields]);
         for (const key of [...data.keys()]) if (!keys.has(key)) data.delete(key);
         return data;
       }
@@ -2147,7 +2162,7 @@
             `<tr><td>${esc(label)}</td>${["train","val","test"].map(k => `<td>${result.distribution[k][i]}</td>`).join("")}</tr>`).join("");
           output.innerHTML = `<p><strong>${train+val+test} images · ${result.classes.length} classes</strong><br>
             ${train} training · ${val} validation · ${test} test<br>
-            Sample of ${result.sample_size} training images · ${range(result.width)} px wide × ${range(result.height)} px high</p>
+            Sample of ${result.sample_size} training images · ${range(result.width)} px wide × ${range(result.height)} px high<br>Grid ${result.grid.join(" × ")} · ${result.tiles_per_image} views per image</p>
             ${[...result.warnings, ...result.messages].map(m => `<div>${esc(m)}</div>`).join("")}
             <table><thead><tr><th>Class</th><th>Train</th><th>Validation</th><th>Test</th></tr></thead><tbody>${rows}</tbody></table>`;
         } catch (error) {
@@ -2161,29 +2176,43 @@
         for (const input of field.querySelectorAll("select,input")) input.disabled = !visible;
       }
       function updateArchitecture() {
-        const grid = $("#patch_mode").value === "grid";
+        const fusion = $("#patch_mode").value === "global_local";
+        const grid = fusion || $("#patch_mode").value === "grid";
+        const budget = fusion ? Number($("#local_budget").value) : 0;
         const rows = grid ? Number($("#grid_rows").value) : 1;
         const cols = grid ? Number($("#grid_cols").value) : 1;
-        const n = rows * cols;
+        const n = budget || rows * cols;
         const kind = $("#classifier").value;
         for (const field of $$("[data-grid]")) toggleControls(field, grid);
+        toggleControls($("#local_budget").parentElement, fusion);
+        for (const id of ["#grid_rows", "#grid_cols"]) toggleControls($(id).parentElement, grid && !budget);
+        $("#grid-diagram").hidden = Boolean(budget);
         for (const field of $$("[data-heads]"))
           toggleControls(field, field.dataset.heads.split(" ").includes(kind));
         $("#tile-count").textContent = grid ? `${rows} × ${cols} grid · ${n} tiles per image` : "Whole image · 1 input";
         $("#grid-diagram").style.backgroundSize = `${100/Math.max(1,cols)}% ${100/Math.max(1,rows)}%`;
-        const batch = n * Number($("#batch_size").value);
+        $("#grid_cols").setCustomValidity(fusion && n < 2 ? "Choose at least two local tiles." : "");
+        if (fusion) $("#tile-count").textContent = `Whole image + ${rows} × ${cols} grid · ${n + 1} views`;
+        const batch = (n + Number(fusion)) * Number($("#batch_size").value);
         const mib = Math.ceil(batch * 3 * 4 * Number($("#image_size").value)**2 / 1048576);
         $("#patch-description").textContent = grid
           ? `Tiles are cut before resizing and padded to ${$("#image_size").value} px square. Up to ${batch} tiles per batch (${mib} MiB for inputs alone). ` +
             (kind.startsWith("mil_") ? "The MIL head pools the tiles." : "Tile features are averaged before classification.")
           : "One encoder pass per image. Choose a grid to pool information from multiple regions.";
+        if (fusion) {
+          $("#patch-description").textContent = `One shared backbone encodes the whole image and each region with proportional resizing and padding. The classifier combines the whole-image features with pooled local features. ${batch} views per batch (~${mib} MiB of input tensors). CLAM, CHOWDER and ABMILX require a different extraction mode.`;
+        }
+        if (budget) {
+          $("#tile-count").textContent = `Whole image + up to ${budget} local tiles`;
+          $("#patch-description").textContent = `The grid follows the median training aspect ratio. Analyze the dataset to preview it. Up to ${batch} views per batch (~${mib} MiB of inputs).`;
+        }
         const k = $("#mil_k");
         const limit = Math.floor(n/2);
         k.max = Math.max(1, limit);
         k.setCustomValidity(!k.disabled && Number(k.value) > limit
           ? "Use a grid with at least twice as many tiles as K." : "");
         $("#mil-hint").textContent = k.disabled
-          ? n === 1 ? "One instance per image. Attention cannot distinguish regions. Choose a dynamic grid to use multiple tiles." : `${n} instances per image. One label per image.`
+          ? n === 1 ? "One instance per image. Attention cannot distinguish regions. Choose a dynamic grid to use multiple tiles." : `${budget ? "Up to " : ""}${n} local instances per image. One label per image.`
           : limit ? `With ${n} tiles, choose K from 1 to ${limit}.` : "This head needs a grid with at least two tiles. Change Patches to Dynamic grid.";
       }
       function updateWorkflow() {
@@ -2197,11 +2226,22 @@
         const vit = $("#model").value === "vit_b_16";
         $("#image_size").readOnly = vit;
         $("#resolution-help").textContent = vit ? "This ViT checkpoint requires 224 px." : "32–1024 px per encoder input.";
-        if (vit) $("#image_size").value = "224";
+        const preset = models.find(m => m.key === $("#model").value);
+        const fusion = $("#patch_mode").value === "global_local";
+        const size = $("#image_size");
+        if (vit || (preset && size.dataset.backbone !== preset.key)) {
+          size.value = vit ? 224 : preset.input_size;
+          size.dataset.backbone = preset?.key || "";
+        }
+        if (preset && !vit) $("#resolution-help").textContent =
+          `Recommended ${preset.input_size} px. ` + ($("#patch_mode").value === "whole" ?
+          "Whole images resize to a square." : `Tiles use ${preset.interpolation} interpolation.`);
+
         [...$("#classifier").options].forEach(
           (option) =>
             (option.disabled =
               (probing && option.value !== "linear") ||
+              (fusion && ["mil_clam","mil_chowder","mil_abmilx"].includes(option.value)) ||
               (vit && option.value.startsWith("mil_") &&
                 !vitMilClassifiers.has(option.value))),
         );
@@ -2863,6 +2903,7 @@
           mlp_hidden: "Hidden layers",
           mlp_activation: "Activation",
           mlp_dropout: "Dropout",
+          local_budget: "Local tile budget", tile_batch_size: "Views per encoder pass",
           patch_mode: "Patch extraction", grid_rows: "Rows", grid_cols: "Columns",
           adapter_type: "Adapter", adapter_dim: "Adapter dimension", adapter_hidden: "Adapter hidden width",
           adapter_activation: "Adapter activation", adapter_dropout: "Adapter dropout",

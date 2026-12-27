@@ -55,6 +55,28 @@ ViT-B/16 supports mean pooling, basic attention pooling, ABMIL, CLAM, CHOWDER an
 ABMILX. Each ViT tile uses a 224-pixel square input. Choose the grid dimensions independently.
 This workflow has a fixed sequence of selectable steps. TPFPM is not implemented.
 
+## Global + local classification
+
+In **New run → Patches**, choose **Global + local**. Start with a 2×2 grid,
+ResNet18, a frozen backbone and a batch of four images. The shared encoder
+sees the padded whole image first, then four local views in row-major order.
+Each view preserves aspect ratio. The classifier concatenates the global
+embedding with pooled local features. Linear and MLP heads use a local
+mean. MIL mean, attention and ABMIL pool after a shared per-view projection.
+CLAM, CHOWDER and ABMILX remain available outside fusion mode.
+
+This design takes inspiration from [S²](https://arxiv.org/abs/2403.13043).
+It fuses embeddings instead of aligning and combining dense feature maps.
+For a controlled comparison, use the same source images, split seed and grid
+across backbones. The dashboard proposes the checkpoint input size and uses
+the checkpoint interpolation and normalization for tiled views.
+
+An automatic local budget selects a single grid using the median aspect
+ratio of up to 64 sampled training images. It minimizes the longest tile edge
+within the budget. **Analyze dataset** shows the resolved grid. The budget
+excludes the whole-image view. **Views per encoder pass** limits frozen
+encoder and evaluation calls. The input batch still holds all views.
+
 ## Compare runs
 
 In **Experiments**, choose a dataset, select at least two completed runs, and

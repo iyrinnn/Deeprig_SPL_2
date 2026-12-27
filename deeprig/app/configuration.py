@@ -44,6 +44,8 @@ class Config:
     patch_mode: str = "auto"
     grid_rows: int = 2
     grid_cols: int = 2
+    local_budget: int = 0
+    tile_batch_size: int = 8
     adapter_type: str = "auto"
     adapter_hidden: int = 256
     adapter_activation: str = "relu"
@@ -59,7 +61,7 @@ class Config:
 
     @property
     def grid(self):
-        if self.patch_mode == "grid":
+        if self.patch_mode in {"grid", "global_local"}:
             return self.grid_rows, self.grid_cols
         if self.patch_mode == "auto" and self.classifier.startswith("mil_"):
             return 2, 2
@@ -67,7 +69,7 @@ class Config:
 
     @property
     def tile_count(self):
-        return math.prod(self.grid)
+        return math.prod(self.grid) + int(self.patch_mode == "global_local")
 
     def model_options(self):
         """Used by both training and inference. No dataset or optimizer state."""
@@ -85,6 +87,7 @@ class Config:
             patch_mode=self.patch_mode,
             grid_rows=self.grid_rows,
             grid_cols=self.grid_cols,
+            tile_batch_size=self.tile_batch_size,
             image_size=self.image_size,
             attention_dim=self.attention_dim,
             mil_k=self.mil_k,
@@ -100,8 +103,17 @@ class Config:
         classifier_widths(
             self.classifier, self.mlp_hidden, self.mlp_dropout, self.mlp_activation
         )
-        if self.patch_mode not in {"whole", "grid", "auto"}:
-            raise ConfigError("Choose whole image or grid extraction.")
+        if self.patch_mode not in {"whole", "grid", "global_local", "auto"}:
+            raise ConfigError("Unknown patch mode.")
+        if not 1 <= self.tile_batch_size <= 1024:
+            raise ConfigError("Tile batch size must be between 1 and 1024.")
+        if self.local_budget and (self.patch_mode != "global_local" or not 2 <= self.local_budget <= 64):
+            raise ConfigError("Use a local tile budget of 2–64 with global + local extraction.")
+        if self.patch_mode == "global_local":
+            if not self.local_budget and self.grid_rows * self.grid_cols < 2:
+                raise ConfigError("Global + local needs at least two local tiles.")
+            if self.classifier in {"mil_clam", "mil_chowder", "mil_abmilx"}:
+                raise ConfigError("Use mean, attention or ABMIL for global + local fusion.")
         if not (1 <= self.grid_rows <= 32 and 1 <= self.grid_cols <= 32):
             raise ConfigError("Grid rows and columns must each be between 1 and 32.")
         if not 32 <= self.image_size <= 1024:

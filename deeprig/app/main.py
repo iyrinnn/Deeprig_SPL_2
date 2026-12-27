@@ -103,6 +103,8 @@ def experiment_config(
     split_column: str = Form(""),
     image_root: str = Form(""),
     patch_mode: str = Form("auto"),
+    local_budget: int = Form(0),
+    tile_batch_size: int = Form(8),
     grid_rows: int = Form(2),
     grid_cols: int = Form(2),
     adapter_type: str = Form("auto"),
@@ -124,6 +126,8 @@ def experiment_config(
         )
     overrides = dict(
         patch_mode=patch_mode,
+        local_budget=local_budget,
+        tile_batch_size=tile_batch_size,
         grid_rows=grid_rows,
         grid_cols=grid_cols,
         adapter_type=adapter_type,
@@ -146,7 +150,7 @@ def experiment_config(
         batch_size=batch_size,
         lr=lr,
         optimizer=optimizer,
-        image_size=image_size,
+        image_size=image_size if image_size is not None else get_weights(model.lower()).transforms().crop_size[0],
         pretrained=pretrained,
         training_mode=training_mode,
         adapter_dim=adapter_dim,

@@ -118,7 +118,12 @@ class ConfigError(Exception):
 
 
 def catalog():
-    return [asdict(spec) for spec in SPECS]
+    result = []
+    for spec in SPECS:
+        preset = get_weights(spec.key).transforms()
+        result.append(dict(asdict(spec), input_size=preset.crop_size[0],
+                           interpolation=preset.interpolation.value))
+    return result
 
 
 def get_weights(name: str, pretrained: bool = True):
@@ -341,6 +346,8 @@ class FeatureClassifier(nn.Module):
         activation,
         bias,
         tile_shape=None,
+        global_local=False,
+        tile_batch_size=8,
         legacy_split=False,
         attention_dim=64,
         mil_k=1,
@@ -352,6 +359,10 @@ class FeatureClassifier(nn.Module):
         self.encoder = encoder
         self.kind = kind
         self.tile_shape = tile_shape
+        self.global_local = global_local
+        self.tile_batch_size = tile_batch_size
+        if global_local and not kind.startswith("mil_"):
+            features *= 2
         self.legacy_split = legacy_split
         layers = []
         for width in widths:
@@ -386,7 +397,16 @@ class FeatureClassifier(nn.Module):
         elif kind == "attention_mlp":
             self.gate = nn.Sequential(nn.Linear(features, features), nn.Sigmoid())
         if self.mil_head is None:
+            if global_local and kind.startswith("mil_"):
+                features *= 2
             self.output = nn.Linear(features, classes, bias=bias)
+
+    def encode_views(self, images):
+        # Splitting trainable batch norm changes its statistics. Only chunk
+        # evaluation or a frozen encoder with no trainable adapter.
+        if not self.training or not any(p.requires_grad for p in self.encoder.parameters()):
+            return torch.cat([self.encoder(chunk) for chunk in images.split(self.tile_batch_size)])
+        return self.encoder(images)
 
     def forward(self, images, instance_labels=None):
         batch = images.size(0)
@@ -417,7 +437,24 @@ class FeatureClassifier(nn.Module):
                     mode="bilinear",
                     align_corners=False,
                 )
-        features = self.encoder(images)
+        features = self.encode_views(images) if self.tile_shape else self.encoder(images)
+        if self.global_local:
+            if self.kind.startswith("mil_"):
+                features = self.mlp(features)
+            views = features.reshape(batch, tiles, -1)
+            global_view, local = views[:, 0], views[:, 1:]
+            if self.kind == "mil_abmil":
+                pooled = self.attention(local)
+            elif self.kind == "mil_attention":
+                pooled = (local * self.attention(local).softmax(dim=1)).sum(dim=1)
+            else:
+                pooled = local.mean(dim=1)
+            fused = torch.cat([global_view, pooled], dim=1)
+            if not self.kind.startswith("mil_"):
+                fused = self.mlp(fused)
+            if self.kind == "attention_mlp":
+                fused = fused * self.gate(fused)
+            return self.output(fused)
         if tiles > 1 and not self.kind.startswith("mil_"):
             features = features.reshape(batch, tiles, -1).mean(dim=1)
         features = self.mlp(features)
@@ -466,6 +503,7 @@ def build_model(
     attention_heads=8,
     chowder_hidden=(200, 100),
     from_checkpoint=False,
+    tile_batch_size=8,
 ):
     validate_training_strategy(training_mode, pretrained or from_checkpoint, classifier)
     widths = classifier_widths(classifier, mlp_hidden, mlp_dropout, mlp_activation)
@@ -532,8 +570,8 @@ def build_model(
         )
     legacy_mil = patch_mode == "auto" and classifier.startswith("mil_")
     tile_shape = None
-    if patch_mode == "grid" or (legacy_mil and name == "vit_b_16"):
-        count = grid_rows * grid_cols if patch_mode == "grid" else 4
+    if patch_mode in {"grid", "global_local"} or (legacy_mil and name == "vit_b_16"):
+        count = 4 if legacy_mil else grid_rows * grid_cols + int(patch_mode == "global_local")
         tile_shape = (count, 3, image_size, image_size)
     if classifier != "linear" or tile_shape:
         features = strip_classifier(model)
@@ -547,6 +585,8 @@ def build_model(
             mlp_activation,
             classifier_bias,
             tile_shape=tile_shape,
+            global_local=patch_mode == "global_local",
+            tile_batch_size=tile_batch_size,
             legacy_split=legacy_mil and name != "vit_b_16",
             attention_dim=attention_dim,
             mil_k=mil_k,
