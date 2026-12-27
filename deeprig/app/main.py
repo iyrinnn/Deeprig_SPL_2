@@ -22,8 +22,7 @@ from .hardware import gpu_snapshot, hardware_snapshot, resolve_device
 from .models import (
     SUPPORTED,
     VIT_MIL_CLASSIFIERS,
-    validate_model_options,
-    validate_training_strategy,
+    ConfigError, build_model, catalog, classifier_widths, get_weights,
 )
 from .pipeline import Config, PipelineError, inspect_dataset, make_transforms
 
@@ -123,52 +122,6 @@ def experiment_config(
         raise HTTPException(
             400, f"Unknown model. Choose one of: {', '.join(SUPPORTED)}"
         )
-    try:
-        resolve_device(device)
-        validate_training_strategy(
-            training_mode if training_mode is not None else Config().training_mode,
-            pretrained if pretrained is not None else Config().pretrained,
-            classifier,
-        )
-        classifier_widths(classifier, mlp_hidden, mlp_dropout, mlp_activation)
-        validate_model_options(
-            model.lower(),
-            image_size if image_size is not None else Config().image_size,
-            classifier,
-        )
-    except (ValueError, ConfigError) as exc:
-        raise HTTPException(400, str(exc)) from exc
-    exp_id = uuid.uuid4().hex[:10]
-
-    if dataset is not None and dataset.filename:
-        if not dataset.filename.lower().endswith(".zip"):
-            raise HTTPException(
-                400, "Upload the dataset as a .zip file (one folder per class)."
-            )
-        dest = UPLOADS / exp_id
-        dest.mkdir(parents=True, exist_ok=True)
-        zpath = dest / "upload.zip"
-        with open(zpath, "wb") as f:
-            shutil.copyfileobj(dataset.file, f)
-        try:
-            with zipfile.ZipFile(zpath) as zf:
-                _safe_extract(zf, dest / "data")
-        except zipfile.BadZipFile:
-            raise HTTPException(400, "That file is not a valid zip archive.")
-        zpath.unlink()
-        dataset_dir, dataset_name = str(dest / "data"), dataset.filename
-    elif dataset_path:
-        source = Path(dataset_path).expanduser().resolve()
-        if not (source.is_dir() or (source.is_file() and source.suffix.lower() == ".csv")):
-            raise HTTPException(400, f"Expected a dataset folder or image manifest CSV on the server: {dataset_path}")
-        dataset_dir, dataset_name = str(source), source.name
-        if source.name == "data" and source.parent.parent == UPLOADS.resolve():
-            original = db.get(source.parent.name)
-            if original and original["dataset_dir"] == dataset_dir:
-                dataset_name = original["dataset_name"]
-    else:
-        raise HTTPException(400, "Provide a dataset: upload a .zip or give a folder or image manifest CSV path.")
-
     overrides = dict(
         patch_mode=patch_mode,
         grid_rows=grid_rows,
@@ -248,6 +201,10 @@ def resolve_dataset(dataset, dataset_path, dest):
                 f"Expected a dataset folder or image manifest CSV on the server: {dataset_path}",
             )
         dataset_dir, dataset_name = str(source), source.name
+        if source.name == "data" and source.parent.parent == UPLOADS.resolve():
+            original = db.get(source.parent.name)
+            if original and original["dataset_dir"] == dataset_dir:
+                dataset_name = original["dataset_name"]
     else:
         raise HTTPException(
             400,
@@ -568,14 +525,9 @@ async def predict(exp_id: str, image: UploadFile = File(...), top_k: int = Form(
         len(checkpoint["classes"]),
         pretrained=False,
         training_mode=actual_mode,
-        adapter_dim=cfg.adapter_dim,
-        force_adapter=actual_mode == "adapter",
+        force_adapter=actual_mode in {"adapter", "frozen"},
         from_checkpoint=True,
-        classifier=cfg.classifier,
-        classifier_bias=cfg.classifier_bias,
-        mlp_activation=cfg.mlp_activation,
-        mlp_hidden=cfg.mlp_hidden,
-        mlp_dropout=cfg.mlp_dropout,
+        **cfg.model_options(),
     )
     model.load_state_dict(checkpoint["state_dict"])
     model.to(device).eval()

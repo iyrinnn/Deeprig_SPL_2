@@ -11,9 +11,6 @@ from torch import nn
 from fastapi.testclient import TestClient
 
 from deeprig.app import main, models, pipeline
-from input_adapter_simulation.input_preprocessing_adapter import (
-    InputPreprocessingAdapter,
-)
 
 
 def test_vit_catalog_and_pinned_weights():
@@ -37,15 +34,13 @@ def test_named_vit_head_keeps_checkpoint_keys():
     assert isinstance(model.heads.head, nn.Identity)
 
 
-def test_vit_preprocessing_matches_lab_and_survives_serialization():
+def test_vit_preprocessing_matches_torchvision_and_survives_serialization():
     cfg = pipeline.Config(model="vit_b_16", augment=False)
     weights = models.get_weights(cfg.model)
     image = Image.effect_noise((351, 239), 30).convert("RGB")
     spec = json.loads(json.dumps(pipeline.preprocessing_spec(cfg, weights)))
     train, evaluate = pipeline.make_transforms(cfg, preprocessing=spec)
-    expected = InputPreprocessingAdapter(
-        "vit_b_16", is_training=False, weights=weights
-    )(image)[0]
+    expected = weights.transforms()(image)
     torch.testing.assert_close(evaluate(image), expected, rtol=0, atol=0)
     torch.testing.assert_close(train(image), expected, rtol=0, atol=0)
     assert expected.shape == (3, 224, 224)

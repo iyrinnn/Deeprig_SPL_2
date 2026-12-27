@@ -50,33 +50,6 @@ class Cancelled(Exception):
     pass
 
 
-@dataclass
-class Config:
-    model: str = "resnet18"
-    epochs: int = 5
-    batch_size: int = 32
-    lr: float = 3e-4
-    optimizer: str = "adam"
-    image_size: int = 224
-    val_split: float = 0.15
-    test_split: float = 0.15
-    k_folds: int = 0
-    pretrained: bool = True
-    training_mode: str = "adapter"
-    adapter_dim: int = 512
-    augment: bool = True
-    seed: int = 42
-    num_workers: int = 0
-    device: str = "auto"
-    classifier: str = "linear"
-    mlp_hidden: str = "256"
-    mlp_activation: str = "relu"
-    classifier_bias: bool = True
-    mlp_dropout: float = 0.2
-    image_column: str = ""
-    label_column: str = ""
-    split_column: str = ""
-    image_root: str = ""
 # --------------------------------------------------------------------------- data
 COLUMN_NAMES = {
     "image": ("image_path", "filename", "file_name", "image_id", "image", "filepath", "path"),
@@ -876,7 +849,7 @@ def run_pipeline(
             pin_memory=device.type == "cuda",
         )
         test_dl = DataLoader(ImageListDataset(test_items, eval_tf), **kw)
-        criterion = nn.CrossEntropyLoss()
+        validation_loss = nn.CrossEntropyLoss()
         emit("log", message=f"Device: {device}")
         if cfg.k_folds:
             cv_items = train_items + val_items
@@ -889,21 +862,23 @@ def run_pipeline(
         else:
             cv_items = train_items + val_items
             folds = [(list(range(len(train_items))), list(range(len(train_items), len(cv_items))))]
-        fold_scores, history, best_acc, best_state = [], [], -1.0, None
+        fold_scores, history, best, best_state = [], [], None, None
         last_push = [0.0]
         for fold_number, (train_indices, val_indices) in enumerate(folds, 1):
             fold_train = [cv_items[i] for i in train_indices]
             fold_val = [cv_items[i] for i in val_indices]
-            train_dl = DataLoader(ImageListDataset(fold_train, train_tf), shuffle=True,
-                                  drop_last=len(fold_train) > cfg.batch_size, **kw)
+            train_dl = DataLoader(ImageListDataset(fold_train, train_tf), shuffle=True, **kw)
             val_dl = DataLoader(ImageListDataset(fold_val, eval_tf), **kw)
             emit("stage", name="build", message=f"Building {cfg.model} (fold {fold_number}/{len(folds)})")
             model, used_weights, actual_training_mode = build_model(
-                cfg.model, len(classes), cfg.pretrained, cfg.training_mode, cfg.adapter_dim,
-                classifier=cfg.classifier, mlp_activation=cfg.mlp_activation,
-                classifier_bias=cfg.classifier_bias, mlp_hidden=cfg.mlp_hidden,
-                mlp_dropout=cfg.mlp_dropout, log=lambda m: emit("log", message=m),
+                cfg.model, len(classes), cfg.pretrained, cfg.training_mode,
+                **cfg.model_options(), log=lambda m: emit("log", message=m),
             )
+            class_weights = None
+            if cfg.loss == "balanced":
+                freq = torch.bincount(torch.tensor([y for _, y in fold_train], device=device), minlength=len(classes))
+                class_weights = len(fold_train) / (len(classes) * freq.float())
+            criterion = nn.CrossEntropyLoss(weight=class_weights, reduction="none")
             model.to(device)
             trainable = [parameter for parameter in model.parameters() if parameter.requires_grad]
             optimizer = make_optimizer(cfg, trainable)
@@ -911,7 +886,7 @@ def run_pipeline(
             trainable_count = sum(p.numel() for p in trainable)
             emit("log", message=f"Trainable parameters: {trainable_count:,}")
             emit("stage", name="train", message=f"Training fold {fold_number}/{len(folds)}")
-            fold_best_acc, fold_best_state = -1.0, None
+            fold_best_acc = -1.0
             for epoch in range(1, cfg.epochs + 1):
                 e0 = time.time()
 
@@ -924,16 +899,18 @@ def run_pipeline(
                 tr_loss, tr_acc = run_epoch(
                     model, train_dl, criterion, optimizer, device, True, should_stop, on_batch
                 )
-                va_loss, va_acc = run_epoch(
-                    model, val_dl, criterion, None, device, False, should_stop
+                va_loss, va_acc, va_f1 = run_epoch(
+                    model, val_dl, validation_loss, None, device, False, should_stop
                 )
-                scheduler.step()
+                if cfg.scheduler == "cosine":
+                    scheduler.step()
                 rec = {
                     "epoch": epoch,
                     "train_loss": tr_loss,
                     "train_acc": tr_acc,
                     "val_loss": va_loss,
                     "val_acc": va_acc,
+                    "val_f1": va_f1,
                     "seconds": time.time() - e0,
                     "fold": fold_number,
                 }
@@ -944,23 +921,20 @@ def run_pipeline(
                     message=f"fold {fold_number}/{len(folds)} epoch {epoch}/{cfg.epochs}  train_loss {tr_loss:.4f}  "
                     f"val_loss {va_loss:.4f}  val_acc {va_acc:.3f}",
                 )
-                if va_acc > fold_best_acc:
-                    fold_best_acc = va_acc
-                    fold_best_state = {
+                fold_best_acc = max(fold_best_acc, va_acc)
+                metric = cfg.selection_metric
+                if best is None or (
+                    rec[metric] < best[metric] if metric == "val_loss"
+                    else rec[metric] > best[metric]
+                ):
+                    best = rec
+                    best_state = {
                         name: tensor.detach().to("cpu", copy=True)
                         for name, tensor in model.state_dict().items()
                     }
-            if fold_best_acc > best_acc:
-                best_acc = fold_best_acc
-                best_state = fold_best_state
             fold_scores.append(fold_best_acc)
-            del model
-
-        # Rebuild the selected fold model before loading its checkpoint.
-        model, _, _ = build_model(cfg.model, len(classes), cfg.pretrained, cfg.training_mode, cfg.adapter_dim,
-            classifier=cfg.classifier, mlp_activation=cfg.mlp_activation, classifier_bias=cfg.classifier_bias,
-            mlp_hidden=cfg.mlp_hidden, mlp_dropout=cfg.mlp_dropout, log=lambda m: emit("log", message=m))
-        model.to(device)
+            if fold_number < len(folds):
+                del model
 
         emit(
             "stage",
@@ -1004,7 +978,9 @@ def run_pipeline(
                 "test": len(test_items),
             },
             "history": history,
-            "best_val_acc": best_acc,
+            "best_val_acc": max(fold_scores),
+            "selection": selection,
+            "analysis": analysis,
             "k_fold_scores": fold_scores if cfg.k_folds else None,
             "test": test,
             "device": str(device),

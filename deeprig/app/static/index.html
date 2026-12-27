@@ -1093,12 +1093,11 @@
             <div class="formfield">
               <label for="training_mode">Backbone updates</label
               ><select id="training_mode" name="training_mode">
-                <option value="adapter">Frozen backbone + 512-D adapter</option>
                 <option value="frozen_head">Frozen Backbone + Trainable Head</option>
-                <option value="linear_probe">Linear probing · frozen backbone, no adapter</option>
+                <option value="linear_probe">Linear probing · frozen backbone</option>
                 <option value="finetune">Fine-tune full backbone</option>
               </select>
-              <span id="frozen-head-hint" class="hint" hidden>Only the selected head learns. The pretrained backbone stays fixed and no adapter is added.</span>
+              <span id="frozen-head-hint" class="hint" hidden>Only the selected head learns. The pretrained backbone stays fixed.</span>
             </div>
             <div class="formfield wide" data-panel="1">
               <label for="patch_mode">Patch extraction</label>
@@ -1393,10 +1392,17 @@
             : v < 90
               ? `${Math.round(v)}s`
               : `${(v / 60).toFixed(1)} min`;
+      const showAdapters = false;
       const showBenchmark = false;
+      const visibleSetting = (key) => showAdapters || !key.startsWith("adapter_");
+      const runMessage = (text) =>
+        showAdapters ? text : text.replace(/\badapter(?:_\w+)?s?\b/gi, "feature projection");
+      if (showAdapters) {
+        $("#training_mode").prepend(new Option("Frozen backbone + 512-D adapter", "adapter"));
+      }
       const trainingMode = (mode) =>
         ({
-          adapter: "Frozen backbone + adapter",
+          adapter: showAdapters ? "Frozen backbone + adapter" : "Frozen backbone (legacy run)",
           frozen_head: "Frozen Backbone + Trainable Head",
           linear_probe: "Linear probing",
           finetune: "Full fine-tuning",
@@ -1455,7 +1461,7 @@
               `<option value="${esc(m.key)}">${esc(m.name)} · ${esc(m.size)}</option>`,
           )
           .join("");
-        $('[data-page="benchmark"]').classList.toggle("hidden", !showBenchmark);
+        $('[data-page="benchmark"]').classList.toggle("hidden", (!showBenchmark || !showAdapters));
         $$(".navitem").forEach((b) =>
           b.addEventListener("click", () => navigate(b.dataset.page)),
         );
@@ -1524,7 +1530,7 @@
           `<i class="dot"></i>Auto · ${esc(deviceLabel(hardware.automatic_device))}`;
       }
       function navigate(page) {
-        if (page === "benchmark" && !showBenchmark) page = "home";
+        if (page === "benchmark" && (!showBenchmark || !showAdapters)) page = "home";
         activePage = page;
         selectedRun = null;
         if (stream) {
@@ -1899,7 +1905,7 @@
           head(
             "Registry",
             "Model catalog",
-            "Predefined torchvision image-classification backbones, with linear probing, adapter training and full fine-tuning.",
+            "Train a classifier on a frozen backbone, use linear probing, or fine-tune the full model.",
             '<button class="btn primary" onclick="openNewRun()">＋ New run</button>',
           ) + `<div class="model-grid">${models.map(modelCard).join("")}</div>`;
       }
@@ -2110,6 +2116,7 @@
       }
       function experimentForm() {
         const fd = new FormData($("#newform"));
+        if (showAdapters && fd.get("training_mode") === "adapter") fd.set("adapter_type", "legacy");
         if (fd.get("classifier") !== "linear")
           fd.set("mlp_hidden", $$("#layer-list input").map((input) => input.value).join(","));
         for (const [k, v] of [...fd.entries()])
@@ -2181,7 +2188,7 @@
       }
       function updateWorkflow() {
         const random = $("#pretrained").value === "false";
-        $("#training_mode option[value='adapter']").disabled = random;
+        if (showAdapters) $("#training_mode option[value='adapter']").disabled = random;
         $("#training_mode option[value='linear_probe']").disabled = random;
         $("#training_mode option[value='frozen_head']").disabled = random;
         if (random) $("#training_mode").value = "finetune";
@@ -2201,6 +2208,7 @@
         if ($("#classifier").selectedOptions[0]?.disabled)
           $("#classifier").value = "linear";
         updateHeadFields();
+        updateArchitecture();
         const selected = workflowDatasets[$("#dataset-choice").value];
         const dataset =
           $("#dataset-choice").value === "new"
@@ -2435,7 +2443,7 @@
           ...run.config,
           ...result.config,
         };
-        const snapshot = { ...config };
+        const snapshot = Object.fromEntries(Object.entries(config).filter(([key]) => visibleSetting(key)));
         const deviceLog = (run.log || [])
           .slice()
           .reverse()
@@ -2567,6 +2575,7 @@
           const entries = [];
           for (const [key, label] of Object.entries(labels)) {
             delete snapshot[key];
+            if (!visibleSetting(key)) continue;
             if (key === "adapter_dim" && (result.actual_training_mode ?? config.training_mode) !== "adapter")
               continue;
             if (config.classifier === "linear" && key.startsWith("mlp_"))
@@ -2594,7 +2603,7 @@
         const res = r.result || {},
           t = res.test || {},
           hist = r.history || [];
-        target.innerHTML = `<section class="card detail"><div class="cardhead"><div class="detailhead"><div><div class="eyebrow">Run detail · ${esc(r.id)}</div><h2>${esc(r.model)} · ${esc(r.dataset_name)}</h2></div><span class="status ${esc(r.status)}">${esc(r.status)}</span></div><div class="actions">${runActions(r)}${r.status === "completed" ? `<a class="btn sm" href="/api/experiments/${esc(r.id)}/model">Download checkpoint</a><a class="btn sm" href="/api/experiments/${esc(r.id)}/export.csv">Export CSV</a>` : ""}</div></div><div class="cardbody">${runConfiguration(r)}${r.error ? `<div class="notice error">${esc(r.error)}</div>` : ""}${["queued", "running"].includes(r.status) ? `<div class="notice">Stage: ${esc(r.stage || "queued")} · ${Math.round((r.progress || 0) * 100)}%<div class="gpu-meter"><i style="width:${Math.round((r.progress || 0) * 100)}%"></i></div></div>` : ""}${
+        target.innerHTML = `<section class="card detail"><div class="cardhead"><div class="detailhead"><div><div class="eyebrow">Run detail · ${esc(r.id)}</div><h2>${esc(r.model)} · ${esc(r.dataset_name)}</h2></div><span class="status ${esc(r.status)}">${esc(r.status)}</span></div><div class="actions">${runActions(r)}${r.status === "completed" ? `<a class="btn sm" href="/api/experiments/${esc(r.id)}/model">Download checkpoint</a><a class="btn sm" href="/api/experiments/${esc(r.id)}/export.csv">Export CSV</a>` : ""}</div></div><div class="cardbody">${runConfiguration(r)}${r.error ? `<div class="notice error">${esc(runMessage(r.error))}</div>` : ""}${["queued", "running"].includes(r.status) ? `<div class="notice">Stage: ${esc(r.stage || "queued")} · ${Math.round((r.progress || 0) * 100)}%<div class="gpu-meter"><i style="width:${Math.round((r.progress || 0) * 100)}%"></i></div></div>` : ""}${
           r.status === "completed"
             ? `<div class="metrics">${[
                 ["Accuracy", t.accuracy],
@@ -2610,7 +2619,7 @@
                   "",
                 )}<div class="metric"><strong>${secs(res.total_seconds)}</strong><span>Runtime · ${esc(res.device || "")}</span></div></div><div class="subtle">Held-out test set: ${res.splits?.test ?? "—"} images · ${res.splits?.train ?? "—"} train · ${res.splits?.val ?? "—"} validation · ${esc(res.weights || "random initialization")}</div>`
             : ""
-        }<h3 class="sectiontitle" style="margin-top:20px">Training history</h3><div class="chartbox"><canvas id="detail-chart" aria-label="Training and validation metrics"></canvas></div>${hist.length ? `<div class="tablewrap"><table><thead><tr><th>Epoch</th><th class="num">Train loss</th><th class="num">Train acc</th><th class="num">Val loss</th><th class="num">Val acc</th><th class="num">Val F1</th><th class="num">Seconds</th></tr></thead><tbody>${hist.map((h) => `<tr><td>${h.epoch}</td><td class="num">${Number(h.train_loss).toFixed(4)}</td><td class="num">${pct(h.train_acc)}</td><td class="num">${Number(h.val_loss).toFixed(4)}</td><td class="num">${pct(h.val_acc)}</td><td class="num">${pct(h.val_f1)}</td><td class="num">${Math.round(h.seconds)}</td></tr>`).join("")}</tbody></table></div>` : ""}${r.status === "completed" ? evaluationHTML(res, r.id) + reviewPanel(r) : ""}<h3 class="sectiontitle">Run log</h3><pre class="logs">${esc((r.log || []).join("\n") || "No log messages yet.")}</pre></div></section>`;
+        }<h3 class="sectiontitle" style="margin-top:20px">Training history</h3><div class="chartbox"><canvas id="detail-chart" aria-label="Training and validation metrics"></canvas></div>${hist.length ? `<div class="tablewrap"><table><thead><tr><th>Epoch</th><th class="num">Train loss</th><th class="num">Train acc</th><th class="num">Val loss</th><th class="num">Val acc</th><th class="num">Val F1</th><th class="num">Seconds</th></tr></thead><tbody>${hist.map((h) => `<tr><td>${h.epoch}</td><td class="num">${Number(h.train_loss).toFixed(4)}</td><td class="num">${pct(h.train_acc)}</td><td class="num">${Number(h.val_loss).toFixed(4)}</td><td class="num">${pct(h.val_acc)}</td><td class="num">${pct(h.val_f1)}</td><td class="num">${Math.round(h.seconds)}</td></tr>`).join("")}</tbody></table></div>` : ""}${r.status === "completed" ? evaluationHTML(res, r.id) + reviewPanel(r) : ""}<h3 class="sectiontitle">Run log</h3><pre class="logs">${esc((r.log || []).map(runMessage).join("\n") || "No log messages yet.")}</pre></div></section>`;
         const canvas = $("#detail-chart");
         if (canvas && window.Chart) {
           if (chart) chart.destroy();
@@ -2871,7 +2880,7 @@
           return run.config?.[key] ?? defaults[key];
         };
         const changed = Object.entries(fields).filter(
-          ([key]) =>
+          ([key]) => visibleSetting(key) &&
             new Set(
               compared.map((run) => JSON.stringify(configValue(run, key))),
             ).size > 1,

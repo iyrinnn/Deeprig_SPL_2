@@ -193,7 +193,7 @@ HEAD_ONLY_MODES = {"linear_probe", "frozen_head"}
 
 
 def validate_training_strategy(mode, pretrained, classifier):
-    if mode not in {"adapter", "finetune", *HEAD_ONLY_MODES}:
+    if mode not in {"adapter", "frozen", "finetune", *HEAD_ONLY_MODES}:
         raise ConfigError("Choose adapter, frozen_head, linear_probe or finetune.")
     if mode == "frozen_head" and not pretrained:
         raise ConfigError("Frozen Backbone + Trainable Head requires pretrained weights.")
@@ -201,13 +201,30 @@ def validate_training_strategy(mode, pretrained, classifier):
         raise ConfigError("Linear probing requires pretrained weights and a linear classifier.")
 
 
+class ResidualAdapter(nn.Module):
+    def __init__(self, width, bottleneck, activation, dropout):
+        super().__init__()
+        self.branch = nn.Sequential(
+            nn.Linear(width, bottleneck),
+            ACTIVATIONS[activation](),
+            nn.Dropout(dropout),
+            nn.Linear(bottleneck, width),
+        )
+        # Start from the original feature vector.
+        nn.init.zeros_(self.branch[-1].weight)
+        nn.init.zeros_(self.branch[-1].bias)
+
+    def forward(self, features):
+        return features + self.branch(features)
+
+
 class AdaptedClassifier(nn.Module):
     def __init__(
         self,
-        backbone: nn.Module,
-        in_features: int,
-        num_classes: int,
-        adapter_dim: int | None = 512,
+        backbone,
+        in_features,
+        num_classes,
+        adapter_dim=512,
         bias=True,
         *,
         frozen=True,
@@ -218,18 +235,37 @@ class AdaptedClassifier(nn.Module):
     ):
         super().__init__()
         self.backbone = backbone
-        for parameter in self.backbone.parameters():
-            parameter.requires_grad_(False)
-        if adapter_dim is None:
-            # Without a projection, keep the backbone's native feature width.
+        self.frozen = frozen
+        if frozen:
+            backbone.requires_grad_(False)
+            backbone.eval()
+        width = adapter_dim
+        if kind == "bypass":
             self.adapter = nn.Identity()
-        else:
+            width = in_features
+        elif kind == "linear":
+            self.adapter = nn.Linear(in_features, width)
+        elif kind == "mlp":
             self.adapter = nn.Sequential(
-                nn.Linear(in_features, adapter_dim), nn.ReLU(inplace=True), nn.Dropout(0.2)
+                nn.Linear(in_features, hidden),
+                ACTIVATIONS[activation](),
+                nn.Dropout(dropout),
+                nn.Linear(hidden, width),
             )
-            in_features = adapter_dim
-        self.classifier = nn.Linear(in_features, num_classes, bias=bias)
-        self.backbone.eval()
+        elif kind == "residual":
+            self.adapter = ResidualAdapter(
+                in_features, adapter_dim, activation, dropout
+            )
+            width = in_features
+        elif kind == "legacy":
+            self.adapter = nn.Sequential(
+                nn.Linear(in_features, width),
+                ACTIVATIONS[activation](),
+                nn.Dropout(dropout),
+            )
+        else:
+            raise ConfigError("Unknown feature adapter.")
+        self.classifier = nn.Linear(width, num_classes, bias=bias)
 
     def train(self, mode=True):
         super().train(mode)
@@ -416,6 +452,19 @@ def build_model(
     mlp_dropout=0.2,
     mlp_activation="relu",
     classifier_bias=True,
+    adapter_type="auto",
+    adapter_hidden=256,
+    adapter_activation="relu",
+    adapter_dropout=0.2,
+    patch_mode="auto",
+    grid_rows=2,
+    grid_cols=2,
+    image_size=224,
+    attention_dim=64,
+    mil_k=1,
+    bag_loss_weight=0.7,
+    attention_heads=8,
+    chowder_hidden=(200, 100),
     from_checkpoint=False,
 ):
     validate_training_strategy(training_mode, pretrained or from_checkpoint, classifier)
@@ -454,13 +503,20 @@ def build_model(
     if name == "vgg16":
         model.avgpool = MpsAdaptiveAvgPool2d(model.avgpool.output_size)
 
-    if training_mode in HEAD_ONLY_MODES:
-        in_features = strip_classifier(model)
-        model = AdaptedClassifier(
-            model, in_features, num_classes, adapter_dim=None, bias=classifier_bias
+    mode = training_mode
+    if mode in {"adapter", "frozen"} and weights is None and not force_adapter:
+        if mode == "frozen" or adapter_type != "auto":
+            raise ConfigError("Freezing the backbone requires pretrained weights.")
+        mode = "finetune"
+        log(
+            "Adapter mode requires pretrained weights; using full fine-tuning for this run."
         )
-        mode = training_mode
-    elif training_mode == "adapter" and (weights is not None or force_adapter):
+    kind = "bypass" if mode in HEAD_ONLY_MODES else adapter_type
+    if kind == "auto":
+        kind = "bypass" if mode == "finetune" else "legacy"
+    if mode == "finetune" and kind == "bypass":
+        replace_classifier(model, num_classes, bias=classifier_bias)
+    else:
         in_features = strip_classifier(model)
         model = AdaptedClassifier(
             model,

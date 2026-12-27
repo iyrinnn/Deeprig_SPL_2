@@ -9,6 +9,7 @@ from .models import (
     ConfigError,
     classifier_widths,
     validate_model_options,
+    validate_training_strategy,
 )
 
 
@@ -26,6 +27,7 @@ class Config:
     training_mode: str = "adapter"
     adapter_dim: int = 512
     augment: bool = True
+    k_folds: int = 0
     seed: int = 42
     num_workers: int = 0
     device: str = "auto"
@@ -104,8 +106,9 @@ class Config:
             raise ConfigError("Grid rows and columns must each be between 1 and 32.")
         if not 32 <= self.image_size <= 1024:
             raise ConfigError("Encoder resolution must be between 32 and 1024.")
-        if self.training_mode not in {"adapter", "frozen", "finetune"}:
-            raise ConfigError("Choose a frozen backbone or fine-tuning.")
+        validate_training_strategy(self.training_mode, self.pretrained, self.classifier)
+        if self.k_folds != 0 and not 2 <= self.k_folds <= 10:
+            raise ConfigError("k_folds must be 0 (off) or between 2 and 10.")
         if not self.pretrained and (
             self.training_mode == "frozen"
             or (self.training_mode == "adapter" and self.adapter_type != "auto")
