@@ -411,7 +411,13 @@ class FeatureClassifier(nn.Module):
     def forward(self, images, instance_labels=None):
         batch = images.size(0)
         tiles = 1
-        if self.tile_shape:
+        cached = self.tile_shape and images.ndim == 3
+        if cached:
+            tiles = self.tile_shape[0]
+            if images.shape[1] != tiles:
+                raise ConfigError("Cached view count does not match this grid.")
+            features = images.flatten(0, 1)
+        elif self.tile_shape:
             if tuple(images.shape[1:]) != self.tile_shape:
                 raise ConfigError(f"Expected per-image tile shape {self.tile_shape}.")
             tiles = images.size(1)
@@ -437,7 +443,8 @@ class FeatureClassifier(nn.Module):
                     mode="bilinear",
                     align_corners=False,
                 )
-        features = self.encode_views(images) if self.tile_shape else self.encoder(images)
+        if not cached:
+            features = self.encode_views(images) if self.tile_shape else self.encoder(images)
         if self.global_local:
             if self.kind.startswith("mil_"):
                 features = self.mlp(features)

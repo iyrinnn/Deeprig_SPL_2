@@ -46,6 +46,7 @@ class Config:
     grid_cols: int = 2
     local_budget: int = 0
     tile_batch_size: int = 8
+    cache_features: bool = False
     adapter_type: str = "auto"
     adapter_hidden: int = 256
     adapter_activation: str = "relu"
@@ -114,6 +115,11 @@ class Config:
                 raise ConfigError("Global + local needs at least two local tiles.")
             if self.classifier in {"mil_clam", "mil_chowder", "mil_abmilx"}:
                 raise ConfigError("Use mean, attention or ABMIL for global + local fusion.")
+        if self.cache_features and (
+            self.patch_mode not in {"grid", "global_local"} or self.augment
+            or self.training_mode not in {"linear_probe", "frozen_head"}
+        ):
+            raise ConfigError("Feature caching needs a grid or global + local, a frozen head or linear probe, and augmentation off.")
         if not (1 <= self.grid_rows <= 32 and 1 <= self.grid_cols <= 32):
             raise ConfigError("Grid rows and columns must each be between 1 and 32.")
         if not 32 <= self.image_size <= 1024:

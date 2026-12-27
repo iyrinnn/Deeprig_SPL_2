@@ -904,6 +904,13 @@ def run_pipeline(
                 class_weights = len(fold_train) / (len(classes) * freq.float())
             criterion = nn.CrossEntropyLoss(weight=class_weights, reduction="none")
             model.to(device)
+            if cfg.cache_features:
+                from .feature_cache import cache_loaders
+
+                train_dl, val_dl = cache_loaders(
+                    model, train_dl.dataset, val_dl.dataset, cfg, preprocessing,
+                    run_dir.parent / "feature_cache", device, emit, should_stop,
+                )
             trainable = [parameter for parameter in model.parameters() if parameter.requires_grad]
             optimizer = make_optimizer(cfg, trainable)
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=cfg.epochs)

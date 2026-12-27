@@ -7,6 +7,7 @@ from torch import nn
 
 from deeprig.app import models, pipeline
 from deeprig.app.configuration import Config
+from deeprig.app.feature_cache import cache_loaders
 
 
 def test_whole_view_and_same_original_regions():
@@ -45,6 +46,32 @@ def test_fusion_and_checkpoint(head):
     restored.load_state_dict(model.state_dict())
     torch.testing.assert_close(restored.eval()(x), y)
     features = x.mean((-1, -2))
+    torch.testing.assert_close(restored(features), y)
     if head == "linear":
         expected = torch.cat([features[:, 0], features[:, 1:].mean(1)], dim=1)
         torch.testing.assert_close(y, model.output(expected))
+
+
+def test_cache_reuse_and_changed_pixels(tmp_path):
+    cfg = Config(patch_mode="global_local", image_size=32, training_mode="frozen_head",
+                 cache_features=True, augment=False)
+    cfg.validate()
+    model = models.FeatureClassifier(nn.Sequential(nn.AdaptiveAvgPool2d(1), nn.Flatten()),
+                                     3, 2, "linear", [], 0, "relu", True,
+                                     tile_shape=(5, 3, 32, 32), global_local=True)
+    inputs = torch.rand(2, 5, 3, 32, 32)
+    def extract():
+        return cache_loaders(model, [(inputs[0], 0)], [(inputs[1], 1)], cfg,
+                             pipeline.preprocessing_spec(cfg), tmp_path, torch.device("cpu"),
+                             lambda *a, **k: None, lambda: None)
+    train, _ = extract()
+    torch.testing.assert_close(model(next(iter(train))[0]), model(inputs[:1]))
+    extract()
+    assert len(list(tmp_path.rglob("*.npy"))) == 2
+    inputs[1].zero_()
+    extract()
+    assert len(list(tmp_path.rglob("*.npy"))) == 3
+    for invalid in (replace(cfg, augment=True), replace(cfg, training_mode="finetune"),
+                    replace(cfg, classifier="mil_clam")):
+        with pytest.raises(models.ConfigError):
+            invalid.validate()

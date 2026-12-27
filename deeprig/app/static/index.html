@@ -1129,6 +1129,14 @@
               <input id="tile_batch_size" name="tile_batch_size" type="number" min="1" max="1024" value="8" required />
               <span class="hint">Limits frozen encoder and evaluation batches. Fine-tuning processes all views together.</span>
             </div>
+            <div class="formfield wide" data-panel="4" data-grid>
+              <label for="cache_features">Reuse frozen features on disk</label>
+              <select id="cache_features" name="cache_features">
+                <option value="false">Off</option>
+                <option value="true">Cache training and validation features</option>
+              </select>
+              <span class="hint">Available with frozen head or linear probing when augmentation is disabled.</span>
+            </div>
             <div class="patch-legend wide" data-panel="1">
               <div id="grid-diagram" aria-hidden="true"></div>
               <div><strong id="tile-count"></strong><p class="subtle" id="patch-description"></p></div>
@@ -2192,6 +2200,10 @@
         $("#tile-count").textContent = grid ? `${rows} × ${cols} grid · ${n} tiles per image` : "Whole image · 1 input";
         $("#grid-diagram").style.backgroundSize = `${100/Math.max(1,cols)}% ${100/Math.max(1,rows)}%`;
         $("#grid_cols").setCustomValidity(fusion && n < 2 ? "Choose at least two local tiles." : "");
+        const cache = $("#cache_features");
+        cache.disabled = !grid || $("#augment").value === "true" ||
+          !["linear_probe", "frozen_head"].includes($("#training_mode").value);
+        if (cache.disabled) cache.value = "false";
         if (fusion) $("#tile-count").textContent = `Whole image + ${rows} × ${cols} grid · ${n + 1} views`;
         const batch = (n + Number(fusion)) * Number($("#batch_size").value);
         const mib = Math.ceil(batch * 3 * 4 * Number($("#image_size").value)**2 / 1048576);
@@ -2903,7 +2915,7 @@
           mlp_hidden: "Hidden layers",
           mlp_activation: "Activation",
           mlp_dropout: "Dropout",
-          local_budget: "Local tile budget", tile_batch_size: "Views per encoder pass",
+          local_budget: "Local tile budget", tile_batch_size: "Views per encoder pass", cache_features: "Feature cache",
           patch_mode: "Patch extraction", grid_rows: "Rows", grid_cols: "Columns",
           adapter_type: "Adapter", adapter_dim: "Adapter dimension", adapter_hidden: "Adapter hidden width",
           adapter_activation: "Adapter activation", adapter_dropout: "Adapter dropout",

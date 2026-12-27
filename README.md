@@ -77,6 +77,14 @@ within the budget. **Analyze dataset** shows the resolved grid. The budget
 excludes the whole-image view. **Views per encoder pass** limits frozen
 encoder and evaluation calls. The input batch still holds all views.
 
+To reuse features, disable augmentation and choose **Frozen Backbone +
+Trainable Head** or **Linear probing**. Enable **Reuse frozen features on
+disk** in Training. The optional cache stores per-image training and
+validation embeddings beside the run directories in `feature_cache/`.
+It keys entries by encoder weights, preprocessing, runtime and transformed
+pixels. Test images and predictions always use the saved model directly.
+Cache files persist across runs and consume disk space.
+
 ## Compare runs
 
 In **Experiments**, choose a dataset, select at least two completed runs, and
