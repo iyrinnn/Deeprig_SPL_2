@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from typing import Optional
 
 import torch
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import Request, Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
@@ -24,6 +24,7 @@ from .models import (
     VIT_MIL_CLASSIFIERS,
     ConfigError, build_model, catalog, classifier_widths, get_weights,
 )
+from .importer import discover
 from .pipeline import Config, PipelineError, inspect_dataset, make_transforms
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -102,6 +103,10 @@ def experiment_config(
     label_column: str = Form(""),
     split_column: str = Form(""),
     image_root: str = Form(""),
+    group_column: str = Form(""),
+    annotation_file: str = Form(""),
+    image_extension: str = Form(""),
+    exclude_masks: bool = Form(True),
     patch_mode: str = Form("auto"),
     local_budget: int = Form(0),
     tile_batch_size: int = Form(8),
@@ -148,6 +153,10 @@ def experiment_config(
         label_column=label_column,
         split_column=split_column,
         image_root=image_root,
+        group_column=group_column,
+        annotation_file=annotation_file,
+        image_extension=image_extension,
+        exclude_masks=exclude_masks,
         epochs=epochs,
         batch_size=batch_size,
         lr=lr,
@@ -200,7 +209,7 @@ def resolve_dataset(dataset, dataset_path, dest):
     elif dataset_path:
         source = Path(dataset_path).expanduser().resolve()
         if not (
-            source.is_dir() or (source.is_file() and source.suffix.lower() == ".csv")
+            source.is_dir() or (source.is_file() and source.suffix.lower() in {".csv", ".json"})
         ):
             raise HTTPException(
                 400,
@@ -218,6 +227,55 @@ def resolve_dataset(dataset, dataset_path, dest):
         )
 
     return dataset_dir, dataset_name
+
+
+def stage_dataset(form):
+    """Store each uploaded source once for preview, analysis and training."""
+    folder = form.getlist("folder")
+    archive = form.get("dataset")
+    source = form.get("dataset_path")
+    if sum(map(bool, (folder, archive, source))) != 1:
+        raise PipelineError("Choose one ZIP, folder or server path.")
+    if source:
+        path, _ = resolve_dataset(None, source, None)
+        return {**discover(path), "path": path}
+    dest = UPLOADS / uuid.uuid4().hex
+    try:
+        if folder:
+            for item in folder:
+                relative = Path(item.filename or "")
+                if relative.is_absolute() or ".." in relative.parts or len(relative.parts) < 2:
+                    raise PipelineError("Invalid folder upload path.")
+                if any(part.startswith((".", "__")) for part in relative.parts):
+                    continue
+                target = dest / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open("xb") as out:
+                    shutil.copyfileobj(item.file, out)
+            roots = list(dest.iterdir()) if dest.exists() else []
+            if len(roots) != 1:
+                raise PipelineError("Choose one nonempty dataset folder.")
+            path = str(roots[0])
+        else:
+            path, name = resolve_dataset(archive, None, dest)
+            named = dest / Path(name).name
+            if not named.name.lower().endswith(".zip"):
+                raise PipelineError("Invalid archive name.")
+            Path(path).rename(named)
+            path = str(named)
+        return {**discover(path), "path": path}
+    except Exception:
+        shutil.rmtree(dest, ignore_errors=True)
+        raise
+
+
+@app.post("/api/datasets/discover")
+async def discover_dataset(request: Request):
+    try:
+        async with request.form(max_files=50000) as form:
+            return await asyncio.to_thread(stage_dataset, form)
+    except (PipelineError, ValueError, OSError, csv.Error, zipfile.BadZipFile) as error:
+        raise HTTPException(400, str(error)) from error
 
 
 @app.post("/api/datasets/analyze")

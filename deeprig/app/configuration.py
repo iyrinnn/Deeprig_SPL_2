@@ -40,6 +40,10 @@ class Config:
     label_column: str = ""
     split_column: str = ""
     image_root: str = ""
+    annotation_file: str = ""
+    group_column: str = ""
+    image_extension: str = ""
+    exclude_masks: bool = True
     # auto preserves the original dashboard and pre-grid checkpoints.
     patch_mode: str = "auto"
     grid_rows: int = 2

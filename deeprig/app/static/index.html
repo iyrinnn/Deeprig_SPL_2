@@ -1029,63 +1029,46 @@
         </div>
         <div class="modalbody">
           <div class="formgrid">
-            <div class="formfield wide">
-              <label for="dataset"
-                >Dataset archive
-                <span class="hint"
-                  >ZIP · class folders or train/val/test</span
-                ></label
-              ><input id="dataset" name="dataset" type="file" accept=".zip" />
+            <div class="formfield" data-panel="0">
+              <label for="dataset">Upload ZIP</label>
+              <input id="dataset" type="file" accept=".zip" />
+            </div>
+            <div class="formfield" data-panel="0">
+              <label for="folder">Upload folder</label>
+              <input id="folder" type="file" webkitdirectory multiple />
             </div>
             <div class="formfield wide">
-              <label for="dataset_path"
-                >Server dataset path
-                <span class="hint"
-                  >image folder or CSV of labeled images</span
-                ></label
-              ><input
-                id="dataset_path"
-                name="dataset_path"
-                placeholder="e.g. /path/to/labels.csv or dataset"
-              />
+              <label for="dataset_path">Or use a server path <span class="hint">Folder, CSV or JSON</span></label>
+              <input id="dataset_path" name="dataset_path" placeholder="/path/to/dataset" />
+              <span class="hint">Uploads are copied to local DeepRig storage. A server path uses files in place.</span>
             </div>
-            <details class="formfield wide">
-              <summary>CSV settings</summary>
-              <div class="formgrid">
-                <div class="formfield">
-                  <label for="image_column">Image column</label>
-                  <input
-                    id="image_column"
-                    name="image_column"
-                    placeholder="Auto-detect"
-                  />
+            <div class="wide" id="mapping" data-panel="0">
+              <div class="actions"><button id="scan" class="btn sm" type="button">Inspect source</button>
+                <span id="source-status" class="subtle" aria-live="polite"></span></div>
+              <div id="source-options" class="formgrid hidden" style="margin-top:12px">
+                <div class="formfield wide" id="table-choice">
+                  <label for="annotation_file">Annotation table</label>
+                  <select id="annotation_file" name="annotation_file"></select>
                 </div>
-                <div class="formfield">
-                  <label for="label_column">Label column</label>
-                  <input
-                    id="label_column"
-                    name="label_column"
-                    placeholder="Auto-detect"
-                  />
+                <div class="formgrid wide" id="column-mapping">
+                  <div class="formfield"><label for="image_column">Image identifier</label><select id="image_column" name="image_column"></select></div>
+                  <div class="formfield"><label for="label_column">Target label</label><select id="label_column" name="label_column"></select></div>
+                  <div class="formfield"><label for="group_column">Keep groups together</label><select id="group_column" name="group_column"></select></div>
+                  <div class="formfield"><label for="split_column">Dataset split</label><select id="split_column" name="split_column"></select></div>
+                  <div class="formfield"><label for="image_extension">Image extension</label><select id="image_extension" name="image_extension"></select></div>
+                  <div class="formfield"><label for="image_root">Image directory (optional)</label><input id="image_root" name="image_root" placeholder="Search beside the table" /></div>
+                  <div class="wide subtle" id="group-hint"></div>
+                  <div class="wide tablewrap" id="mapping-preview"></div>
                 </div>
-                <div class="formfield">
-                  <label for="split_column">Split column</label>
-                  <input
-                    id="split_column"
-                    name="split_column"
-                    placeholder="Auto-detect if present"
-                  />
-                </div>
-                <div class="formfield">
-                  <label for="image_root">Image directory</label>
-                  <input
-                    id="image_root"
-                    name="image_root"
-                    placeholder="Defaults to the CSV directory"
-                  />
+                <div class="formfield wide" id="mask-choice">
+                  <label for="exclude_masks">Potential mask files</label>
+                  <select id="exclude_masks" name="exclude_masks">
+                    <option value="true">Exclude likely masks</option>
+                    <option value="false">Allow masks if referenced by the source</option>
+                  </select>
                 </div>
               </div>
-            </details>
+            </div>
             <div class="formfield">
               <label for="model">Backbone</label
               ><select id="model" name="model" required></select>
@@ -1944,7 +1927,7 @@
             "",
             '<button class="btn primary" onclick="openNewRun()">＋ Add dataset via run</button>',
           ) +
-          `<div class="grid single"><section class="card"><div class="cardhead"><h2>Dataset sources</h2><span class="subtle">${datasets.length} registered</span></div>${datasets.length ? `<div class="dataset-grid cardbody">${datasets.map((d) => `<article class="card dataset-card"><div class="eyebrow">Image classification</div><h3>${esc(d.name)}</h3><div class="gpu-stat"><span>Runs</span><b>${d.runs}</b></div><div class="gpu-stat"><span>Last used</span><span>${d.latest_run ? new Date(d.latest_run * 1000).toLocaleString() : "—"}</span></div><div class="subtle" style="margin-top:9px;overflow-wrap:anywhere">${esc(d.path || "")}</div></article>`).join("")}</div>` : '<div class="empty"><b>No dataset sources yet</b>Upload a ZIP from New run to register the first dataset.</div>'}</section></div>`;
+          `<div class="grid single"><section class="card"><div class="cardhead"><h2>Dataset sources</h2><span class="subtle">${datasets.length} registered</span></div>${datasets.length ? `<div class="dataset-grid cardbody">${datasets.map((d) => `<article class="card dataset-card"><div class="eyebrow">Image classification</div><h3>${esc(d.name)}</h3><div class="gpu-stat"><span>Runs</span><b>${d.runs}</b></div><div class="gpu-stat"><span>Last used</span><span>${d.latest_run ? new Date(d.latest_run * 1000).toLocaleString() : "—"}</span></div><div class="subtle" style="margin-top:9px;overflow-wrap:anywhere">${esc(d.path || "")}</div></article>`).join("")}</div>` : '<div class="empty"><b>No dataset sources yet</b>Upload a ZIP or folder from New run to register the first dataset.</div>'}</section></div>`;
       }
       function renderHardware() {
         const options = hardware.devices
@@ -2032,7 +2015,7 @@
         "image_column",
         "label_column",
         "split_column",
-        "image_root",
+        "image_root", "group_column", "annotation_file", "image_extension", "exclude_masks",
       ];
       function buildWorkflow() {
         const grid = $("#newform .modalbody > .formgrid");
@@ -2071,6 +2054,14 @@
         imports.className = "wide formgrid";
         imports.append(...source.children);
         source.append(imports);
+        source.append($("#mapping"));
+        $("#scan").addEventListener("click", () => inspectSource());
+        $("#dataset").addEventListener("change", sourceChanged);
+        $("#folder").addEventListener("change", sourceChanged);
+        $("#dataset_path").addEventListener("input", sourceChanged);
+        $("#dataset_path").addEventListener("change", () => { if ($("#dataset_path").value.trim()) inspectSource(); });
+        $("#annotation_file").addEventListener("change", () => mapTable());
+        $("#column-mapping").addEventListener("change", showSample);
         source.insertAdjacentHTML(
           "afterbegin",
           `<div class="formfield wide"><label for="dataset-choice">Dataset</label><select id="dataset-choice" onchange="selectWorkflowDataset()"><option value="">Loading datasets…</option></select><p id="dataset-description" class="subtle"></p></div>`,
@@ -2115,6 +2106,110 @@
         $(".workflow-node.active").scrollIntoView({block:"nearest",inline:"nearest"});
         updateWorkflow();
       }
+      let discovery = null, sourceRevision = 0, scanning = false;
+      function clearSource() {
+        sourceRevision++;
+        discovery = null;
+        scanning = false;
+        $("#scan").disabled = false;
+        $("#scan").classList.add("hidden");
+        $("#source-status").textContent = "";
+        toggleControls($("#source-options"), false);
+        clearAnalysis();
+      }
+      function sourceChanged(event) {
+        const id = event.target.id;
+        for (const key of ["dataset", "folder", "dataset_path"])
+          if (id !== key) $("#" + key).value = "";
+        clearSource();
+        $("#scan").classList.remove("hidden");
+        if (id !== "dataset_path" && event.target.files.length) inspectSource();
+      }
+      function showSample() {
+        const table = discovery?.tables.find(t => t.file === $("#annotation_file").value);
+        if (!table) return;
+        const keys = ["image", "label", "group", "split"];
+        const selected = keys.map(k => table.fields.indexOf($("#"+k+"_column").value));
+        $("#mapping-preview").innerHTML = '<table><thead><tr>' +
+          keys.map(k => '<th>'+k+'</th>').join("") + '</tr></thead><tbody>' +
+          table.sample.map(row => '<tr>'+selected.map(i => '<td>'+esc(row[i] ?? "—")+'</td>').join("")+'</tr>').join("") + '</tbody></table>';
+        $("#group-hint").textContent = selected[2] >= 0
+          ? "Groups stay in one split. Supplied splits are checked for overlap. Turn off K-fold validation."
+          : "Images can be split independently. Choose a patient or subject ID to keep related images together.";
+        $("#label_column").setCustomValidity(selected[0] >= 0 && selected[0] === selected[1] ? "Choose a different label column." : "");
+      }
+      function mapTable(saved = {}) {
+        const table = discovery.tables.find(t => t.file === $("#annotation_file").value);
+        toggleControls($("#column-mapping"), !!table);
+        if (!table) return;
+        for (const role of ["image", "label", "group", "split"]) {
+          const key = role + "_column", select = $("#"+key);
+          select.required = role === "image" || role === "label";
+          select.replaceChildren(select.required ? new Option("Choose column…", "") :
+            new Option(role === "group" ? "No grouping" : "Create automatic splits", "__none__"));
+          for (const field of table.fields) select.add(new Option(field.trim(), field));
+          select.value = saved[key] || table.suggested[role] || select.options[0].value;
+        }
+        const ext = $("#image_extension");
+        ext.replaceChildren(new Option("Auto-match by filename or ID", ""));
+        for (const suffix of new Set([...discovery.extensions, ".jpg",".jpeg",".png",".bmp",".tif",".tiff",".webp",".gif"]))
+          ext.add(new Option(suffix, suffix));
+        ext.value = saved.image_extension || "";
+        $("#image_root").value = saved.image_root || "";
+        showSample();
+      }
+      async function inspectSource() {
+        if (scanning) return;
+        const revision = ++sourceRevision, status = $("#source-status");
+        const form = new FormData(), archive = $("#dataset").files[0], folder = $("#folder").files;
+        const existing = workflowDatasets[$("#dataset-choice").value];
+        const saved = existing?.config || {};
+        if (discovery) form.set("dataset_path", discovery.path);
+        else if (archive) form.set("dataset", archive);
+        else if (folder.length) {
+          for (const file of folder) form.append("folder", file, file.webkitRelativePath);
+        } else if ($("#dataset_path").value.trim()) form.set("dataset_path", $("#dataset_path").value.trim());
+        else { status.textContent = "Choose a source first."; return; }
+        scanning = true;
+        $("#scan").disabled = true;
+        status.textContent = "Reading image names and annotation columns…";
+        clearAnalysis();
+        try {
+          const info = await api("/api/datasets/discover", {method:"POST", body:form});
+          if (revision !== sourceRevision) return;
+          discovery = info;
+          status.textContent = [info.kind, info.images ? (info.images - info.masks) + " likely images · " + info.masks + " potential masks" : "",
+            ...info.warnings].filter(Boolean).join(" · ");
+          toggleControls($("#source-options"), true);
+          toggleControls($("#mask-choice"), info.masks > 0);
+          $("#exclude_masks").value = String(saved.exclude_masks ?? true);
+          const selector = $("#annotation_file");
+          selector.replaceChildren(new Option("Use existing folder or table layout", ""));
+          for (const t of info.tables) selector.add(new Option(t.file, t.file));
+          selector.value = saved.annotation_file || info.selected;
+          toggleControls($("#table-choice"), info.tables.length > 0);
+          mapTable(saved);
+          updateWorkflow();
+        } catch (e) {
+          if (revision === sourceRevision) status.textContent = e.message;
+        } finally {
+          if (revision === sourceRevision) { scanning = false; $("#scan").disabled = false; }
+        }
+      }
+      function readyForImport() {
+        if (discovery?.kind === "Unlabelled images") {
+          selectWorkflowStep(0);
+          $("#analysis-result").textContent = "Choose a label table and enter the image directory, or select class folders.";
+          return false;
+        }
+        if (scanning || !discovery) {
+          selectWorkflowStep(0);
+          if (!scanning) inspectSource();
+          $("#analysis-result").textContent = "Review the detected source, then analyze or submit again.";
+          return false;
+        }
+        return true;
+      }
       function selectWorkflowDataset() {
         $("#newerr").classList.add("hidden");
         const choice = $("#dataset-choice").value;
@@ -2123,10 +2218,9 @@
         $("#workflow-import").classList.toggle("hidden", choice !== "new");
         $("#dataset").value = "";
         $("#dataset_path").value = existing ? item.dataset_dir : "";
-        csvFields.forEach(
-          (key) =>
-            ($("#" + key).value = existing ? item.config?.[key] || "" : ""),
-        );
+        $("#folder").value = "";
+        clearSource();
+        if (existing) { $("#scan").classList.remove("hidden"); inspectSource(); }
         $("#dataset-description").textContent = existing
           ? item.dataset_dir
           : "";
@@ -2139,6 +2233,7 @@
       }
       function experimentForm() {
         const fd = new FormData($("#newform"));
+        if (discovery) fd.set("dataset_path", discovery.path);
         if (showAdapters && fd.get("training_mode") === "adapter") fd.set("adapter_type", "legacy");
         if (fd.get("classifier") !== "linear")
           fd.set("mlp_hidden", $$("#layer-list input").map((input) => input.value).join(","));
@@ -2154,6 +2249,11 @@
         return data;
       }
       async function analyzeDataset() {
+        if (!readyForImport()) return;
+        if (!$("#column-mapping").classList.contains("hidden") &&
+            !$("#source-options").classList.contains("hidden")) {
+          for (const select of $$("#column-mapping select")) if (!select.reportValidity()) return;
+        }
         const output = $("#analysis-result");
         const revision = ++analysisRevision;
         const button = $("#analyze");
@@ -2264,7 +2364,7 @@
         const selected = workflowDatasets[$("#dataset-choice").value];
         const dataset =
           $("#dataset-choice").value === "new"
-            ? $("#dataset").files[0]?.name ||
+            ? $("#dataset").files[0]?.name || $("#folder").files[0]?.webkitRelativePath.split("/")[0] ||
               $("#dataset_path").value ||
               "Choose a dataset"
             : selected?.dataset_name || "Choose a dataset";
@@ -2344,6 +2444,7 @@
       });
       async function createRun(e) {
         e.preventDefault();
+        if (!readyForImport()) return;
         const err = $("#newerr"),
           submit = $("#submitrun");
         err.classList.add("hidden");

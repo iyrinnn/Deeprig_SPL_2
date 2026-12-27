@@ -38,13 +38,13 @@ from .models import (
     validate_training_strategy,
 )
 
-IMG_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp", ".tif", ".tiff"}
+from .importer import (
+    IMG_EXT, COLUMN_NAMES, PipelineError, group_partitions, is_mask,
+    read_table, suggestion, visible,
+)
+
 MIN_PER_CLASS = 5
 SPLIT_FOLDER_NAMES = {"train", "val", "valid", "validation", "test"}
-
-
-class PipelineError(Exception):
-    pass
 
 
 class Cancelled(Exception):
@@ -52,19 +52,16 @@ class Cancelled(Exception):
 
 
 # --------------------------------------------------------------------------- data
-COLUMN_NAMES = {
-    "image": ("image_path", "filename", "file_name", "image_id", "image", "filepath", "path"),
-    "label": ("label", "class", "category", "target", "diagnosis", "dx"),
-    "split": ("split", "partition", "subset"),
-}
-
-
 def csv_column(fields, selected, role):
+    if selected == "__none__" and role in {"group", "split"}:
+        return None
     if selected:
         if selected not in fields:
             raise PipelineError(f"CSV has no column '{selected}'. Available: {', '.join(fields)}")
         return selected
     matches = [field for field in fields if field.strip().lower() in COLUMN_NAMES[role]]
+    if role == "image" and len(matches) > 1:
+        matches = [f for f in matches if f.strip().lower() != "name"]
     if len(matches) > 1:
         raise PipelineError(f"Choose a {role} column in CSV settings: {', '.join(matches)}")
     return next(iter(matches), None)
@@ -80,7 +77,7 @@ def cifar_format(root):
 def label_tables(folder):
     tables = []
     for file in sorted(folder.iterdir()):
-        if not file.is_file() or not (file.suffix.lower() == ".csv" or
+        if not visible(file, folder) or not file.is_file() or not (file.suffix.lower() == ".csv" or
                                      (not file.suffix and "metadata" in file.name.lower())):
             continue
         with file.open(encoding="utf-8-sig", errors="replace", newline="") as stream:
@@ -182,9 +179,18 @@ def load_table_bundle(root, tables, cfg, emit):
         counts[label] += 1
     emit("log", message="Matched training and test metadata to images. Validation comes from training groups.")
     return train, val, test, classes, dict(counts)
-def find_dataset_root(path) -> Path:
+def find_dataset_root(path, cfg=None) -> Path:
     p = Path(path)
-    if p.is_file() and p.suffix.lower() == ".csv":
+    if cfg and cfg.annotation_file:
+        base = p.parent if p.is_file() else p
+        table = (base / cfg.annotation_file).resolve()
+        if (not table.is_relative_to(base.resolve()) or not table.is_file()
+                or (p.is_file() and table != p.resolve())
+                or not (table.suffix.lower() in {".csv", ".json"} or
+                        (not table.suffix and "metadata" in table.name.lower()))):
+            raise PipelineError("Select an annotation file inside this dataset.")
+        return table
+    if p.is_file() and p.suffix.lower() in {".csv", ".json"}:
         return p
     if not p.is_dir():
         raise PipelineError(f"Dataset folder not found: {p}")
@@ -211,7 +217,7 @@ def find_dataset_root(path) -> Path:
     return p
 
 
-def collect_items(root: Path, emit, minimum=MIN_PER_CLASS):
+def collect_items(root: Path, emit, minimum=MIN_PER_CLASS, exclude_masks=True):
     subdirs = sorted(d for d in root.iterdir() if d.is_dir() and not d.name.startswith(("__", ".")))
     if {d.name.lower() for d in subdirs} & SPLIT_FOLDER_NAMES:
         raise PipelineError(
@@ -223,7 +229,8 @@ def collect_items(root: Path, emit, minimum=MIN_PER_CLASS):
                             "folder, e.g. dataset/cats/*.jpg and dataset/dogs/*.jpg.")
     items, classes, bad = [], [], 0
     for d in subdirs:
-        files = sorted(f for f in d.rglob("*") if f.suffix.lower() in IMG_EXT)
+        files = sorted(f for f in d.rglob("*") if f.suffix.lower() in IMG_EXT
+                       and visible(f, root) and not (exclude_masks and is_mask(f)))
         good = []
         for f in files:
             try:
@@ -295,52 +302,63 @@ def load_manifest(path, cfg, emit):
     records = []
     seen = set()
     aliases = {"train": "train", "val": "val", "valid": "val", "validation": "val", "test": "test"}
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream)
-        fields = reader.fieldnames or []
+    with read_table(path) as (fields, reader):
         img_key = csv_column(fields, cfg.image_column, "image")
         label_key = csv_column(fields, cfg.label_column, "label")
         split_key = csv_column(fields, cfg.split_column, "split")
-        lesion_key = next(
-            (field for field in fields if field.strip().lower() == "lesion_id"),
-            None,
-        )
+        group_key = csv_column(fields, cfg.group_column, "group") if cfg.group_column else None
+        if not cfg.group_column:
+            group_key = next((k for k in fields if k.strip().lower() == "lesion_id"), None)
+            if not group_key and suggestion(fields, "label").strip().lower() == "grade (glas)":
+                group_key = suggestion(fields, "group")
+        if img_key and img_key == label_key:
+            raise PipelineError("Choose different image and label columns.")
+        if cfg.image_extension and cfg.image_extension.lower() not in IMG_EXT:
+            raise PipelineError("Unsupported image extension.")
         if not img_key or not label_key:
-            raise PipelineError("Select the image and label columns in CSV settings. "
+            raise PipelineError("Select the image and label columns in the dataset wizard. "
                                 f"Available columns: {', '.join(fields)}")
         explicit = bool(split_key)
         base = Path(cfg.image_root).expanduser().resolve() if cfg.image_root else path.parent
         if not base.is_dir():
             raise PipelineError(f"Image directory not found: {base}")
         image_index = None
-        for row in reader:
-            name = (row[img_key] or "").strip()
-            label = (row[label_key] or "").strip()
+        for line, row in enumerate(reader, 2):
+            name = (row.get(img_key) or "").strip()
+            label = (row.get(label_key) or "").strip()
+            if cfg.exclude_masks and is_mask(Path(name)):
+                continue
+            if name and cfg.image_extension and Path(name).suffix.lower() not in IMG_EXT:
+                name += cfg.image_extension
             split = aliases.get((row.get(split_key) or "").strip().lower())
             if not name or not label or (explicit and not split):
-                raise PipelineError(f"CSV line {reader.line_num}: missing path, label, or invalid split.")
+                raise PipelineError(f"Annotation row {line}: missing path, label, or invalid split.")
             image = (base / name).resolve()
             if not image.is_file() and Path(name).name == name:
                 if image_index is None:
                     image_index = {}
                     for candidate in base.rglob("*"):
-                        if candidate.suffix.lower() in IMG_EXT and candidate.is_file():
+                        if candidate.suffix.lower() in IMG_EXT and candidate.is_file() and visible(candidate, base) and not (cfg.exclude_masks and is_mask(candidate)):
                             for key in (candidate.name, candidate.stem):
                                 image_index[key] = None if key in image_index else candidate.resolve()
                 if name in image_index and image_index[name] is None:
-                    raise PipelineError(f"CSV line {reader.line_num}: ambiguous image {name}. Use a relative path.")
+                    raise PipelineError(f"Annotation row {line}: ambiguous image {name}. Use a relative path.")
                 image = image_index.get(name, image)
+            if cfg.exclude_masks and is_mask(image):
+                continue
             if image in seen:
-                raise PipelineError(f"CSV line {reader.line_num}: duplicate image {name}.")
+                raise PipelineError(f"Annotation row {line}: duplicate image {name}.")
             if image.suffix.lower() not in IMG_EXT or not image.is_file():
-                raise PipelineError(f"CSV line {reader.line_num}: image missing or unsupported: {name}")
+                raise PipelineError(f"Annotation row {line}: image missing or unsupported: {name}")
             try:
                 with Image.open(image) as source:
                     source.verify()
             except (OSError, ValueError, SyntaxError) as exc:
-                raise PipelineError(f"CSV line {reader.line_num}: unreadable image {name}.") from exc
+                raise PipelineError(f"Annotation row {line}: unreadable image {name}.") from exc
             seen.add(image)
-            group = (row.get(lesion_key) or "").strip() if lesion_key else ""
+            group = (row.get(group_key) or "").strip() if group_key else ""
+            if group_key and not group:
+                raise PipelineError(f"Annotation row {line}: missing group identifier.")
             records.append((image, label, split, group or name))
 
     counts = Counter(label for _, label, _, _ in records)
@@ -348,46 +366,15 @@ def load_manifest(path, cfg, emit):
     if len(classes) < 2:
         raise PipelineError("An image manifest needs at least two classes.")
     indices = {label: i for i, label in enumerate(classes)}
-    if explicit:
+    if group_key:
+        train, val, test = group_partitions(records, indices, cfg, explicit)
+        emit("log", message=f"Kept {len({r[3] for r in records})} groups from {group_key.strip()} separate across train, validation and test.")
+    elif explicit:
         partitions = {}
         for image, label, split, _ in records:
             partitions.setdefault(split, []).append((image, indices[label]))
         train, val, test = complete_splits(partitions, classes, cfg)
         emit("log", message=f"Using splits recorded in {path.name}.")
-    elif lesion_key:
-        group_labels = {}
-        for _, label, _, group in records:
-            if group in group_labels and group_labels[group] != label:
-                raise PipelineError(f"Conflicting class labels for lesion {group}.")
-            group_labels[group] = label
-        rng = random.Random(cfg.seed)
-        train, val = [], []
-        for label in classes:
-            groups = sorted(
-                group for group, group_label in group_labels.items()
-                if group_label == label
-            )
-            if len(groups) < 2:
-                raise PipelineError(
-                    f"Need two lesion groups for {label} to create validation."
-                )
-            validation = set(
-                rng.sample(
-                    groups,
-                    min(
-                        len(groups) - 1,
-                        max(1, round(cfg.val_split * len(groups))),
-                    ),
-                )
-            )
-            for image, item_label, _, group in records:
-                if item_label == label:
-                    target = val if group in validation else train
-                    target.append((image, indices[label]))
-        train, val, test = complete_splits(
-            {"train": train, "val": val}, classes, cfg
-        )
-        emit("log", message=f"Splitting {path.name} by lesion group for validation.")
     else:
         if min(counts.values()) < MIN_PER_CLASS:
             raise PipelineError(f"Automatic splitting needs at least {MIN_PER_CLASS} images per class.")
@@ -437,7 +424,7 @@ def load_splits(root, cfg, emit):
             split = "val" if key in {"val", "valid", "validation"} else key
             if split in partitions:
                 raise PipelineError(f"More than one folder represents {split}.")
-            items, names, sizes = collect_items(root / folder, emit, minimum=1)
+            items, names, sizes = collect_items(root / folder, emit, minimum=1, exclude_masks=cfg.exclude_masks)
             if classes is not None and classes != names:
                 raise PipelineError("All split folders must have the same classes.")
             classes = names
@@ -447,7 +434,7 @@ def load_splits(root, cfg, emit):
         emit("log", message="Preserved supplied dataset splits; derived missing splits from training images.")
         return train, val, test, classes, dict(counts)
 
-    items, classes, counts = collect_items(root, emit)
+    items, classes, counts = collect_items(root, emit, exclude_masks=cfg.exclude_masks)
     train, val, test = stratified_split(
         items, len(classes), cfg.val_split, cfg.test_split, cfg.seed
     )
@@ -720,7 +707,7 @@ def analyze_splits(parts, cfg):
 def inspect_dataset(path, cfg):
     messages = []
     parts = load_splits(
-        find_dataset_root(path), cfg, lambda event, message: messages.append(message)
+        find_dataset_root(path, cfg), cfg, lambda event, message: messages.append(message)
     )
     return {**analyze_splits(parts, cfg), "messages": messages}
 
@@ -843,7 +830,7 @@ def run_pipeline(
             raise PipelineError("val_split + test_split must be below 0.8.")
         if cfg.k_folds not in range(0, 11):
             raise PipelineError("k_folds must be 0 (off) or between 2 and 10.")
-        root = find_dataset_root(dataset_dir)
+        root = find_dataset_root(dataset_dir, cfg)
         should_stop()
 
         emit("stage", name="split", message="Splitting into train / validation / test")

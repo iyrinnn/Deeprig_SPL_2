@@ -45,11 +45,28 @@ Use **Analyze dataset** to preview the splits before submitting. Choose **Execut
 to train, load the selected checkpoint and evaluate it on the test split. Each checkout
 stores its own runs in `deeprig/data`. This version has no accounts or workspaces.
 
-The dataset dropdown reuses sources from the latest 500 experiments, including
-CSV column and image-directory settings. **Add a new dataset** accepts a ZIP or
-server folder/CSV path; submitting a run makes that source reusable. Files must
-remain available on the server. These entries are experiment history, not an
-independent dataset registry or a guarantee that a dataset is valid.
+### Import an image dataset
+
+Choose **New run → Dataset → Add a new dataset**. Upload a ZIP, choose a
+folder, or enter a server path to a folder, CSV or JSON file. Folder and ZIP
+uploads are copied into `deeprig/data/uploads` during inspection and remain
+on disk even if you close the wizard. Server paths use files in place.
+Previous sources and their settings are available from recent experiments.
+
+Review the suggested image, label, optional group and split columns in the
+sample table. Image IDs can omit extensions if they are unique. For a
+standalone label table, set **Image directory** if the images are elsewhere.
+Supported annotations are comma-separated CSV and JSON arrays of flat
+records (also accepted under a `records` key). Select **Analyze dataset**
+to verify class counts and split sizes. Images without labels require a
+label table or class folders for supervised training.
+
+For Warwick GlaS, use the original archive or folder. Select `Grade.csv`,
+`name`, `grade (GlaS)` and `patient ID`. Keep automatic splits and the mask
+filter enabled. The filter uses filename and directory patterns such as
+`_anno` and `_mask`. Grouping keeps each patient in one partition, so counts
+may differ from requested fractions. Supplied partitions with overlapping
+groups are rejected. Disable K-fold validation for grouped datasets.
 
 ViT-B/16 supports mean pooling, basic attention pooling, ABMIL, CLAM, CHOWDER and
 ABMILX. Each ViT tile uses a 224-pixel square input. Choose the grid dimensions independently.
